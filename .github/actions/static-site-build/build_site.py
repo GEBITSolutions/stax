@@ -2,6 +2,7 @@
 
 Run locally from a directory containing source_repo/ with SOURCE_TYPE,
 DOCS_RELATIVE_PATH, APP_LOCATION, and INPUT_SITE_URL environment variables.
+Zensical app-location may be inside or separate from docs-path, but must not contain it.
 GITHUB_OUTPUT is optional outside GitHub Actions.
 """
 
@@ -155,6 +156,8 @@ def main() -> None:
     if source_type == 'mkdocs':
         build_mkdocs(project, source, output, site_url)
     elif source_type == 'zensical':
+        if project.is_relative_to(output):
+            raise ValueError('Zensical app-location must not be an ancestor of docs-path')
         if version:
             from versioned_site import build_versioned
             build_versioned(project, source, output, site_url, version, publish == 'true')

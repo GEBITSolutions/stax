@@ -1,9 +1,12 @@
-"""Regression check: overriding site settings keeps every other zensical.toml value.
+"""Regression checks for Zensical config overrides and output paths.
 
 Run: python3 -m unittest discover -s .github/actions/static-site-build -p 'test_*.py'
 """
 
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -70,6 +73,33 @@ class ZensicalConfigTests(unittest.TestCase):
             original.write_text('site_name = "x"\n', encoding='utf-8')
             with self.assertRaises(ValueError):
                 zensical_config(original, Path(directory) / 'site', '')
+
+
+class ZensicalOutputTests(unittest.TestCase):
+    def test_resolved_ancestor_cannot_be_published(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source_repo'
+            (source / 'website' / 'docs').mkdir(parents=True)
+            (source / 'publish').symlink_to('website', target_is_directory=True)
+            github_output = root / 'github-output'
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name('build_site.py').resolve())],
+                cwd=root, capture_output=True, text=True,
+                env={
+                    **os.environ,
+                    'SOURCE_TYPE': 'zensical',
+                    'DOCS_RELATIVE_PATH': 'website/docs',
+                    'APP_LOCATION': 'publish',
+                    'DOCS_VERSION': '',
+                    'PUBLISH_VERSION': 'false',
+                    'GITHUB_OUTPUT': str(github_output),
+                },
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('Zensical app-location must not be an ancestor of docs-path', result.stderr)
+            self.assertFalse(github_output.exists())
 
 
 if __name__ == '__main__':
