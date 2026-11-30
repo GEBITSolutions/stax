@@ -106,9 +106,9 @@ stacks:
 ## Deployments
 
 - [x] **Cloud functions** (`function-build-deploy`): build and deploy cloud functions.
-- [x] **Azure Static Web Apps** (`swa-site-deploy`): deploy websites.
+- [x] **Azure Static Web Apps** (`swa-site-deploy`): build MkDocs or Zensical documentation (`swa_source_type`), or deploy a prebuilt static site.
 - [x] **Azure Static Web Apps documentation** (`swa-docs-site-deploy`): deploy documentation sites.
-- [x] **Amazon S3** (`s3-site-deploy`): deploy static websites.
+- [x] **Amazon S3** (`s3-site-deploy`): build MkDocs or Zensical documentation (`site_source_type`), or deploy a prebuilt static site behind CloudFront.
 - [x] **GitHub Pages** (`github-pages-site-deploy`): build MkDocs or Zensical documentation, or publish a prebuilt static site.
 
 ## Scripts

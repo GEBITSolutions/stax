@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -122,8 +123,11 @@ def build_zensical(project: Path, source: Path, output: Path, site_url: str) -> 
     original = required_file(project / 'zensical.toml', source)
     required_file(project / 'pyproject.toml', source)
     required_file(project / 'uv.lock', source)
-    override = zensical_config(original, output, site_url)
-    with tempfile.TemporaryDirectory(prefix='stax-zensical-') as temporary:
+    with (tempfile.TemporaryDirectory(prefix='stax-zensical-') as temporary,
+          tempfile.TemporaryDirectory(prefix='.stax-site-', dir=project) as staged):
+        # Zensical refuses a site_dir outside its project: build beside the config, then copy out.
+        target = output if output.is_relative_to(project) else Path(staged)
+        override = zensical_config(original, target, site_url)
         env = os.environ.copy()
         env['UV_PROJECT_ENVIRONMENT'] = str(Path(temporary) / 'venv')
         # Keep the config beside the original so relative paths retain their meaning.
@@ -135,6 +139,8 @@ def build_zensical(project: Path, source: Path, output: Path, site_url: str) -> 
             subprocess.run(['uv', 'run', '--locked', '--project', str(project), 'zensical', 'build', '--config-file', str(config)], cwd=project, env=env, check=True)
         finally:
             config.unlink()
+        if target != output:
+            shutil.copytree(target, output, dirs_exist_ok=True)
 
 
 def main() -> None:
