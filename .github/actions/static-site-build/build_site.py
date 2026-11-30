@@ -2,13 +2,14 @@
 
 Run locally from a directory containing source_repo/ with SOURCE_TYPE,
 DOCS_RELATIVE_PATH, APP_LOCATION, and INPUT_SITE_URL environment variables.
+Zensical app-location may be inside or separate from docs-path, but must not contain it.
 GITHUB_OUTPUT is optional outside GitHub Actions.
 """
 
 import json
 import os
 from pathlib import Path, PurePosixPath
-import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,52 +54,37 @@ def required_file(path: Path, source: Path) -> Path:
     return path
 
 
-def zensical_config(original: Path, site_dir: Path, site_url: str) -> str:
-    """Override scalar project settings in a temporary peer of zensical.toml.
+def toml_value(value: object) -> str:
+    """Serialize a tomllib value as one-line TOML; tables become inline tables."""
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        # JSON escapes quotes, backslashes and U+0000-U+001F like TOML; TOML also forbids a raw U+007F.
+        return json.dumps(value, ensure_ascii=False).replace('\x7f', '\\u007f')
+    if isinstance(value, list):
+        return '[' + ', '.join(toml_value(item) for item in value) + ']'
+    if isinstance(value, dict):
+        return '{' + ', '.join(f'{toml_value(key)} = {toml_value(item)}' for key, item in value.items()) + '}'
+    return value.isoformat()  # date, time, datetime
 
-    A peer config is essential: Zensical resolves relative docs/theme paths from
-    the config directory. TOML has no override CLI flags for these settings.
+
+def zensical_config(original: Path, site_dir: Path, site_url: str) -> str:
+    """Return zensical.toml with project.site_dir (and site_url) overridden.
+
+    The result is written as a temporary peer of zensical.toml: Zensical resolves
+    relative docs/theme paths from the config directory and has no CLI flags for
+    these settings. Re-serializing the parsed document keeps every other value intact.
     """
-    source = original.read_text(encoding='utf-8')
-    parsed = tomllib.loads(source)
-    if not isinstance(parsed.get('project'), dict):
+    parsed = tomllib.loads(original.read_text(encoding='utf-8'))
+    project = parsed.get('project')
+    if not isinstance(project, dict):
         raise ValueError(f"Missing [project] in {original}")
-    replacements = {'site_dir': os.path.relpath(site_dir, original.parent)}
+    project['site_dir'] = os.path.relpath(site_dir, original.parent)
     if site_url:
-        replacements['site_url'] = site_url
-    lines = source.splitlines(keepends=True)
-    project_header = re.compile(r'^\s*\[project\]\s*(?:#.*)?$')
-    scalar = re.compile(r'^\s*(site_dir|site_url)\s*=')
-    in_project = False
-    found = set()
-    insert_at = None
-    for index, line in enumerate(lines):
-        if project_header.fullmatch(line.rstrip('\r\n')):
-            in_project = True
-            insert_at = index + 1
-            continue
-        if line.lstrip().startswith('['):
-            in_project = False
-        if in_project:
-            match = scalar.match(line)
-            if match and match.group(1) in replacements:
-                key = match.group(1)
-                # These fields are scalar TOML strings; refuse unusual expressions
-                # rather than accidentally modifying only part of a multiline value.
-                if not isinstance(parsed['project'].get(key), str) or not re.fullmatch(
-                    r"\s*(?:\"(?:[^\"\\]|\\.)*\"|'[^']*')\s*(?:#.*)?",
-                    line[match.end():].rstrip('\r\n'),
-                ):
-                    raise ValueError(f"Cannot safely override {key} in {original}")
-                lines[index] = f'{key} = {json.dumps(replacements[key])}\n'
-                found.add(key)
-    if insert_at is None:
-        raise ValueError(f"Missing [project] in {original}")
-    for key, value in replacements.items():
-        if key not in found:
-            lines.insert(insert_at, f'{key} = {json.dumps(value)}\n')
-            insert_at += 1
-    return ''.join(lines)
+        project['site_url'] = site_url
+    return ''.join(f'{toml_value(key)} = {toml_value(value)}\n' for key, value in parsed.items())
 
 
 def build_mkdocs(project: Path, source: Path, output: Path, site_url: str) -> None:
@@ -122,8 +108,11 @@ def build_zensical(project: Path, source: Path, output: Path, site_url: str) -> 
     original = required_file(project / 'zensical.toml', source)
     required_file(project / 'pyproject.toml', source)
     required_file(project / 'uv.lock', source)
-    override = zensical_config(original, output, site_url)
-    with tempfile.TemporaryDirectory(prefix='stax-zensical-') as temporary:
+    with (tempfile.TemporaryDirectory(prefix='stax-zensical-') as temporary,
+          tempfile.TemporaryDirectory(prefix='.stax-site-', dir=project) as staged):
+        # Zensical refuses a site_dir outside its project: build beside the config, then copy out.
+        target = output if output.is_relative_to(project) else Path(staged)
+        override = zensical_config(original, target, site_url)
         env = os.environ.copy()
         env['UV_PROJECT_ENVIRONMENT'] = str(Path(temporary) / 'venv')
         # Keep the config beside the original so relative paths retain their meaning.
@@ -135,6 +124,8 @@ def build_zensical(project: Path, source: Path, output: Path, site_url: str) -> 
             subprocess.run(['uv', 'run', '--locked', '--project', str(project), 'zensical', 'build', '--config-file', str(config)], cwd=project, env=env, check=True)
         finally:
             config.unlink()
+        if target != output:
+            shutil.copytree(target, output, dirs_exist_ok=True)
 
 
 def main() -> None:
@@ -165,6 +156,8 @@ def main() -> None:
     if source_type == 'mkdocs':
         build_mkdocs(project, source, output, site_url)
     elif source_type == 'zensical':
+        if project.is_relative_to(output):
+            raise ValueError('Zensical app-location must not be an ancestor of docs-path')
         if version:
             from versioned_site import build_versioned
             build_versioned(project, source, output, site_url, version, publish == 'true')
