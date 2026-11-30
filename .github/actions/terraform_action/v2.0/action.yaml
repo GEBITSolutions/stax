@@ -308,6 +308,7 @@ runs:
     if: (inputs.iac-provider == 'opentofu')
     with:
       tofu_version: ${{inputs.opentofu-version}}
+      tofu_wrapper: false
 
   - id: work-files
     name: Prepare private IaC working directory
