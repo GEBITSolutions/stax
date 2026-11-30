@@ -1,9 +1,9 @@
 ---
 name: "E2E: Infrastructure plan"
 
-# Dry run of an OpenTofu and a Terraform stack (local state, no cloud provider) followed
-# by a script stack in the next layer. Checks that both plans contain the values passed
-# from config and pipeline globals and that the script receives globals and DRY_RUN.
+# Dry run of OpenTofu and Terraform stacks (local state, no cloud provider),
+# including an opt-out, followed by a script stack in the next layer. The plan
+# fixture checks resolved inputs; artifact checks cover metadata and opt-out.
 # See e2e/README.md.
 
 on:
@@ -62,19 +62,40 @@ jobs:
       with:
         sparse-checkout: e2e/assert
         persist-credentials: false
-    - name: Both plans and the script ran, nothing was applied
+    - name: Plans and the script ran, nothing was applied
       run: |
         e2e/assert/run.sh jobs 'Terraform: E2E Plan OpenTofu / TF Plan echo$' success 1
         e2e/assert/run.sh jobs 'Terraform: E2E Plan Terraform / TF Plan echo$' success 1
+        e2e/assert/run.sh jobs 'Terraform: E2E Plan Opt-out / TF Plan echo$' success 1
         e2e/assert/run.sh jobs 'Script GH Action E2E Plan Script$' success 1
-        e2e/assert/run.sh not-run 'Terraform: E2E Plan (OpenTofu|Terraform) / TF (Apply|Destroy)'
-    - name: Plans contain the resolved inputs
+        e2e/assert/run.sh not-run 'Terraform: E2E Plan (OpenTofu|Terraform|Opt-out) / TF (Apply|Destroy)'
+    - name: Only plan status metadata was published
+      env:
+        SENTINEL: e2e-inert-input-sentinel-6f9c
       run: |
-        e2e/assert/run.sh artifact '^opentofu-plan-e2e-tofu-plan-.*-as-text$' tofu
-        e2e/assert/run.sh artifact '^terraform-plan-e2e-terraform-plan-.*-as-text$' terraform
-        grep -rq 'terraform_data.echo' tofu terraform
-        grep -rq '"stax-e2e"' tofu || { echo "::error::OpenTofu plan lacks the config global"; exit 1; }
-        grep -rq '"e2e"' terraform || { echo "::error::Terraform plan lacks the pipeline global"; exit 1; }
+        e2e/assert/run.sh artifact '^opentofu-plan-e2e-tofu-plan-westeurope$' tofu
+        e2e/assert/run.sh artifact '^terraform-plan-e2e-terraform-plan-westeurope$' terraform
+        for provider in opentofu terraform; do
+          directory=tofu
+          if [[ "$provider" == terraform ]]; then directory=terraform; fi
+          [[ "$(find "$directory" -mindepth 1 -printf '%P\n')" == plan-status.json ]] || {
+            echo "::error::$provider artifact contains unexpected files"; exit 1;
+          }
+          jq -e --arg provider "$provider" \
+            '(. | keys | sort) == ["changes", "exit_code", "provider"] and .provider == $provider and .exit_code == 2 and .changes == true' \
+            "$directory/plan-status.json" >/dev/null || {
+            echo "::error::$provider plan status metadata is invalid"; exit 1;
+          }
+        done
+        if grep -RqF "$SENTINEL" tofu terraform; then
+          echo "::error::an inert input appeared in a plan artifact"; exit 1
+        fi
+        actual="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[].name' |
+          grep -E '^(opentofu|terraform)-plan-' | sort || true)"
+        expected="$(printf '%s\n' 'opentofu-plan-e2e-tofu-plan-westeurope' 'terraform-plan-e2e-terraform-plan-westeurope')"
+        [[ "$actual" == "$expected" ]] || {
+          echo "::error::unexpected plan artifact (including possible opt-out or legacy export)"; exit 1;
+        }
 
   result:
     name: "E2E: Infrastructure plan"

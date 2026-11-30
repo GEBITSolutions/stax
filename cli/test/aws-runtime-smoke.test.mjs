@@ -174,12 +174,16 @@ test('AWS plans lock by default; explicit dry-run no-lock and unchanged Azure de
   ]) {
     const f = fixture();
     try {
+      const prepared = run(actionStep('work-files'), f);
+      assert.equal(prepared.status, 0, prepared.output);
+      const workDir = readFileSync(f.env.GITHUB_OUTPUT, 'utf8').match(/^directory=(.*)$/m)?.[1];
+      assert.ok(workDir);
       const result = run(actionStep('plan'), f, {
         ACTION_DEBUG: 'false', ACTION_CHDIR: join(f.dir, 'stack'), ACTION_IAC_PROVIDER: 'terraform',
         ACTION_CLOUD: cloud, ACTION_DESTROY: 'false', ACTION_NO_LOCK: noLock,
         ACTION_BACKEND_CONFIG: '', ACTION_TFVARS_FILE: '', ACTION_LOCATION: '',
-        ACTION_GH_TOKEN: '', ACTION_GH_OWNER: 'example', ACTION_PLAN_BINARY_NAME: 'plan.tfplan',
-        ACTION_AWS_ENDPOINTS_FILE: '', TF_VARS_MAP: '"[]"',
+        ACTION_GH_TOKEN: '', ACTION_GH_OWNER: 'example', IAC_WORK_DIR: workDir,
+        RESOLVED_INPUTS_FILE: '', ACTION_AWS_ENDPOINTS_FILE: '',
         OVERRIDE_STATE_KEY: '', OVERRIDE_STATE_CONTAINER_NAME: '',
         OVERRIDE_STATE_STORAGE_ACCOUNT_NAME: '', OVERRIDE_STATE_RESOURCE_GROUP_NAME: '',
         OVERRIDE_STATE_BUCKET_NAME: '', OVERRIDE_STATE_REGION: '',

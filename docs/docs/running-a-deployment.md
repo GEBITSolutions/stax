@@ -89,6 +89,10 @@ A dry run goes through the same steps as a real deployment, up to the point wher
 - Script stacks still run, with `DRY_RUN=true`, so each script decides what to skip.
 - No stack stores its output values. A stack that reads another stack's value gets whatever the last real deployment stored.
 
+For successful Terraform and OpenTofu plans, STAX uploads a `plan-status.json` artifact containing the provider, exit code and whether changes are planned. Set `upload_plan_artifact: false` on a stack to disable it, including on failure. Binary plans, resolved inputs and plan-derived reports are not uploaded. Existing consumers of those artifacts must use the job summary instead; saved plans are not available for download.
+
+The plan and Checkov summaries can contain values that the configuration does not mark sensitive. Restrict access to workflow runs and mark sensitive Terraform outputs and variables accordingly.
+
 Runs queue instead of overlapping: dry runs of the same commit share one queue, and real deployments to the same environment share another. A new run waits for the one in progress instead of cancelling it. If several runs are waiting in the same queue, GitHub keeps only the newest.
 
 ## Approvals and protection

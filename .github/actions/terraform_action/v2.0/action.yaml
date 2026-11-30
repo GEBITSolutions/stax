@@ -13,7 +13,7 @@ inputs:
   upload-plan-artifact:
     required: false
     default: "true"
-    description: "Upload the binary saved plan artifact"
+    description: "Upload plan status metadata"
   no-lock:
     required: false
     description: "bool"
@@ -125,10 +125,10 @@ inputs:
     required: false
     description: "IaC tfvars-file"
     default: ""
-  tf-vars:
+  resolved-inputs-file:
     required: false
-    description: "IaC tfvars-map"
-    default: "{}"
+    description: "Private JSON object of resolved IaC inputs"
+    default: ""
   solution:
     required: false
     description: "Additional sub-project-id. Defaults to empty string/; no subproject."
@@ -141,14 +141,6 @@ inputs:
     required: false
     description: "Use local Terraform state (skip Azure login and backend state validation)"
     default: "false"
-  generate-source-artifact:
-    required: false
-    description: "Generate an artifact for the HCL source files"
-    default: "true"
-  relative-module-path:
-    required: false
-    description: "relative path to module folder"
-    default: "../../modules"
   TF_PROVIDER_GH_TOKEN:
     required: false
     description: "SECRET"
@@ -269,12 +261,12 @@ outputs:
   apply-exit-code:
     value: ${{ steps.tf-apply.outputs.exit-code }}
     description: "IaC Apply Exit Code"
+  plan-exit-code:
+    value: ${{ steps.plan.outputs.tf-plan-exit-code }}
+    description: "IaC plan detailed exit code"
   plan-artifacts-name:
-    value: ${{ steps.artifact-names.outputs.plan-artifacts-name }}
-    description: "IaC Plan Artifact Name"
-  plan-binary-name:
-    value: ${{ steps.artifact-names.outputs.plan-binary-name }}
-    description: "IaC Plan Binary Name"
+    value: ${{ steps.plan-metadata.outputs.name }}
+    description: "Plan status metadata artifact name, when uploaded"
 runs:
   using: "composite"
   steps:
@@ -305,19 +297,6 @@ runs:
       path="${{inputs.chdir}}"
       echo "value=$(echo "$(echo "${path#/}" | cut -d'/' -f1)")" >> "$GITHUB_OUTPUT"
 
-  - name: "Tar Project Files"
-    if: (inputs.generate-source-artifact == 'true' && inputs.destroy != 'true' && inputs.plan == 'true')
-    shell: bash
-    run: tar --exclude="**/kubeconfig" -cvf project.tar "${{inputs.chdir}}"
-
-  - name: "Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }} Source Code Tar"
-    uses: actions/upload-artifact@v7
-    if: (inputs.generate-source-artifact == 'true' && inputs.destroy != 'true' && inputs.plan == 'true')
-    with:
-      name: "terraform-source-code-${{inputs.solution}}${{steps.tf-folder.outputs.value}}-${{inputs.location}}"
-      path: ${{steps.tf-folder.outputs.value}}.tar
-      if-no-files-found: warn
-
   - name: Setup Terraform
     uses: hashicorp/setup-terraform@v4
     if: (inputs.iac-provider == 'terraform')
@@ -330,19 +309,13 @@ runs:
     with:
       tofu_version: ${{inputs.opentofu-version}}
 
-  - id: artifact-names
-    name: "Generate Artifact Names"
+  - id: work-files
+    name: Prepare private IaC working directory
+    if: inputs.plan == 'true' || inputs.apply == 'true'
     shell: bash
     run: |
-      plan_artifacts_name="${{ inputs.iac-provider == 'opentofu' && 'opentofu' || 'terraform' }}-plan-${{inputs.solution}}${{steps.tf-folder.outputs.value}}-${{inputs.location}}.tfplan"
-      plan_binary_name="${{ inputs.iac-provider == 'opentofu' && 'opentofu' || 'terraform' }}.tfplan"
-      plan_binary_path=$(echo "${{inputs.chdir}}/${plan_binary_name}" | sed 's/\/.\//\//g')
-      echo "[DEBUG] plan_artifacts_name=$plan_artifacts_name"
-      echo "[DEBUG] plan_binary_name=$plan_binary_name"
-      echo "[DEBUG] plan_binary_path=$plan_binary_path"
-      echo "plan-binary-name=$(echo ${plan_binary_name})" >> "$GITHUB_OUTPUT"
-      echo "plan-artifacts-name=$(echo ${plan_artifacts_name})" >> "$GITHUB_OUTPUT"
-      echo "plan-binary-path=$(echo ${plan_binary_path})" >> "$GITHUB_OUTPUT"
+      directory="$(mktemp -d "${RUNNER_TEMP:?}/stax-iac.XXXXXX")"
+      printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
 
   - name: Validate cloud input
     shell: bash
@@ -360,6 +333,7 @@ runs:
     shell: bash
     env:
       ACTION_ARM_CLIENT_SECRET: ${{ inputs.ARM_CLIENT_SECRET }}
+      RESOLVED_INPUTS_FILE: ${{ inputs.resolved-inputs-file }}
     run: |
       if [[ "${{ inputs.oidc-enabled }}" != "true" ]]; then
         exit 0
@@ -379,11 +353,10 @@ runs:
         exit 1
       fi
 
-      TF_VARS_MAP='${{ toJSON(inputs.tf-vars) }}'
-      tf_vars_json="$(echo "$TF_VARS_MAP" | jq -c '
-        try (if type == "string" then fromjson else . end) catch []
-        | if type == "array" then . else [] end
-      ')"
+      tf_vars_json='[]'
+      if [[ -n "$RESOLVED_INPUTS_FILE" ]]; then
+        tf_vars_json="$(jq -c 'to_entries | map({key: .key, value: .value})' "$RESOLVED_INPUTS_FILE")"
+      fi
 
       blocked_keys="$(echo "$tf_vars_json" | jq -r '
         map(select(
@@ -862,6 +835,7 @@ runs:
     id: plan
     if: (inputs.plan == 'true')
     shell: bash
+    # Keep the CLI exit code available before propagating a failed plan.
     continue-on-error: true
     env:
       INFRA_PROJECT: "infra"
@@ -878,9 +852,9 @@ runs:
       ACTION_TF_LOG_LEVEL: ${{ inputs.tf-log-level }}
       ACTION_GH_TOKEN: ${{ inputs.TF_PROVIDER_GH_TOKEN }}
       ACTION_GH_OWNER: ${{ inputs.TF_PROVIDER_GH_OWNER || github.repository_owner }}
-      ACTION_PLAN_BINARY_NAME: ${{ steps.artifact-names.outputs.plan-binary-name }}
+      IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
+      RESOLVED_INPUTS_FILE: ${{ inputs.resolved-inputs-file }}
       ACTION_AWS_ENDPOINTS_FILE: ${{ steps.aws-endpoints.outputs.env-file }}
-      TF_VARS_MAP: ${{ toJSON(inputs.tf-vars) }}
       OVERRIDE_STATE_KEY: ${{ inputs.backend-state-key-override }}
       OVERRIDE_STATE_CONTAINER_NAME: ${{ inputs.backend-state-container-name-override }}
       OVERRIDE_STATE_STORAGE_ACCOUNT_NAME: ${{ inputs.backend-state-storage-account-name-override }}
@@ -954,24 +928,14 @@ runs:
         tf_plan_args=" --destroy "
       fi
 
+      var_files=()
       if [[ "$ACTION_TFVARS_FILE" != '' ]]; then
-        var_files=" -var-file=$(realpath -- "$ACTION_TFVARS_FILE") "
+        var_files+=("-var-file=$(realpath -- "$ACTION_TFVARS_FILE")")
       fi
 
-      if [[ -f "${chdir}/TF_VAR_FILE.tfvars" ]]; then
-        rm -f "${chdir}/TF_VAR_FILE.tfvars"
+      if [[ -n "$RESOLVED_INPUTS_FILE" ]]; then
+        var_files+=("-var-file=$RESOLVED_INPUTS_FILE")
       fi
-
-      tf_vars_file="$(mktemp "${RUNNER_TEMP:?}/tfvars-plan.XXXXXX")"
-      chmod 600 "$tf_vars_file"
-      trap 'rm -f -- "$tf_vars_file"' EXIT
-      echo "$TF_VARS_MAP" |
-        jq -cr --arg q "'" \
-          'fromjson | .[] | "export TF_VAR_\(.key)=\($q)\(.value | tostring)\($q)"' \
-          > "$tf_vars_file"
-      source "$tf_vars_file"
-      rm -f -- "$tf_vars_file"
-      trap - EXIT
 
       # TODO: tf root dir --> https://discuss.hashicorp.com/t/terraform-chdir-folder-isolation/24789/2
       # An unset no-lock retains the historical Azure behavior, but S3 state locks by default.
@@ -980,22 +944,27 @@ runs:
       if [[ "$ACTION_NO_LOCK" == 'true' || ( -z "$ACTION_NO_LOCK" && "$ACTION_CLOUD" != 'aws' ) ]]; then lock="-lock=false"; fi
       echo -e "\033[1;35mRun HCL Plan ${tf_bin} \
         -chdir=${chdir} tf_plan_args=${tf_plan_args} lock=$lock \
-        -out ${ACTION_PLAN_BINARY_NAME}";
+        -out (private working directory)";
       echo -en "\033[0m";
       set +e
       "${tf_bin}" -chdir="${chdir}" \
-        plan ${var_files} ${tf_plan_args} -detailed-exitcode $lock -input=false -compact-warnings \
+        plan "${var_files[@]}" ${tf_plan_args} -detailed-exitcode $lock -input=false -compact-warnings \
         ${concise} \
-        -out "${ACTION_PLAN_BINARY_NAME}"
+        -out "$IAC_WORK_DIR/plan.tfplan"
       exitcode="$?"
-      "${tf_bin}" -chdir="${chdir}" \
-        show -json "${ACTION_PLAN_BINARY_NAME}" | jq > tfplan.json
-      echo "tf-plan-exit-code=$exitcode" >> "$GITHUB_OUTPUT"
+      set -e
+      printf 'tf-plan-exit-code=%s\n' "$exitcode" >> "$GITHUB_OUTPUT"
+      if [[ "$exitcode" != 0 && "$exitcode" != 2 ]]; then
+        exit "$exitcode"
+      fi
+      "${tf_bin}" -chdir="${chdir}" show -json "$IAC_WORK_DIR/plan.tfplan" > "$IAC_WORK_DIR/tfplan.json"
 
   - id: checkov
     name: "Run Checkov Tests"
-    if: (inputs.plan == 'true')
+    if: inputs.plan == 'true' && steps.plan.outcome == 'success'
     shell: bash
+    env:
+      IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
     run: |
       if [[ "${{ inputs.checkov-skip-checks }}" != '' ]]; then
         echo "[INFO] Skipping Checkov checks: ${{ inputs.checkov-skip-checks }}"
@@ -1004,8 +973,8 @@ runs:
           root_prefix="${{ steps.root-folder.outputs.value }}/"
         fi
         checks_dir="${root_prefix}terraform/checkov_rules,./../../checkov_rules"
-        checkov -f tfplan.json \
-          --output-file-path "./checkov-report" \
+        checkov -f "$IAC_WORK_DIR/tfplan.json" \
+          --output-file-path "$IAC_WORK_DIR/checkov-report" \
           --output json \
           --external-checks-dir "${checks_dir}" \
           --skip-check "${{ inputs.checkov-skip-checks }}" > /dev/null
@@ -1018,31 +987,24 @@ runs:
           root_prefix="${{ steps.root-folder.outputs.value }}/"
         fi
         checks_dir="${root_prefix}terraform/checkov_rules,./../../checkov_rules"
-        checkov -f tfplan.json \
-          --output-file-path "./checkov-report" \
+        checkov -f "$IAC_WORK_DIR/tfplan.json" \
+          --output-file-path "$IAC_WORK_DIR/checkov-report" \
           --output json \
           --external-checks-dir "${checks_dir}" > /dev/null
       fi
 
-  - name: "set-exit-code"
-    id: set-exit-code
-    if: (steps.plan.outputs.tf-plan-exit-code == '1')
-    uses: actions/github-script@v8
-    with:
-      script: |
-        core.setFailed("[ERROR] TF plan exited with code 1 ERROR");
-
-  - uses: actions/upload-artifact@v7
-    name: Upload Checkov Report
-    if: always() && (inputs.plan == 'true')
-    with:
-      name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-checkov-report"
-      path: "./checkov-report"
-      if-no-files-found: ignore
+  - name: Require a complete plan
+    if: ${{ !cancelled() && steps.plan.outcome == 'failure' }}
+    shell: bash
+    run: |
+      echo "::error::${{ inputs.iac-provider }} did not produce a complete plan."
+      exit 1
 
   - name: Chekov Summary
     uses: actions/github-script@v8
-    if: always() && (inputs.plan == 'true')
+    if: ${{ !cancelled() && steps.checkov.outcome != 'skipped' && steps.checkov.outcome != '' }}
+    env:
+      CHECKOV_REPORT: ${{ steps.work-files.outputs.directory }}/checkov-report/results_json.json
     with:
       result-encoding: string
       script: |2
@@ -1052,24 +1014,13 @@ runs:
         const id = '${{ (inputs.solution == '' && steps.tf-folder.outputs.value  ||
           format('{0}-{1}', steps.tf-folder.outputs.value, inputs.solution)) }}';
 
-        // Guard: report may be missing if checkov itself failed to start
-        if (!fs.existsSync('checkov-report/results_json.json')) {
-          const planOutcome = '${{ steps.plan.outcome }}';
-          // If the plan step was skipped (upstream failure like az-login), don't double-fail
-          if (!planOutcome || planOutcome === 'skipped') {
-            core.warning('Checkov report not found — plan step was skipped due to an earlier failure.');
-          } else {
-            await core.summary
-              .addHeading(`⚠️ Checkov — Report not generated (${id})`)
-              .addRaw('The checkov report file was not created. Check the checkov step logs for details.')
-              .addEOL()
-              .write();
-            core.setFailed('Checkov report not found — checkov may have crashed before writing output.');
-          }
+        const reportPath = process.env.CHECKOV_REPORT;
+        if (!fs.existsSync(reportPath)) {
+          core.setFailed('Checkov report not found. See the Checkov step for details.');
           return;
         }
 
-        const checkov_report = JSON.parse(fs.readFileSync('checkov-report/results_json.json', 'utf8'));
+        const checkov_report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
 
         // Collect all checks, preserving failed_checks separately
         let all_checks = [];
@@ -1163,7 +1114,8 @@ runs:
       ACTION_AWS_ENDPOINTS_FILE: ${{ steps.aws-endpoints.outputs.env-file }}
       ACTION_GH_TOKEN: ${{ inputs.TF_PROVIDER_GH_TOKEN }}
       ACTION_GH_OWNER: ${{ inputs.TF_PROVIDER_GH_OWNER || github.repository_owner }}
-      TF_VARS_MAP: ${{ toJSON(inputs.tf-vars) }}
+      IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
+      RESOLVED_INPUTS_FILE: ${{ inputs.resolved-inputs-file }}
       OVERRIDE_STATE_KEY: ${{ inputs.backend-state-key-override }}
       OVERRIDE_STATE_CONTAINER_NAME: ${{ inputs.backend-state-container-name-override }}
       OVERRIDE_STATE_STORAGE_ACCOUNT_NAME: ${{ inputs.backend-state-storage-account-name-override }}
@@ -1228,20 +1180,14 @@ runs:
       export GITHUB_TOKEN="$ACTION_GH_TOKEN"
       export GITHUB_OWNER="$ACTION_GH_OWNER"
 
+      var_files=()
       if [[ "$ACTION_TFVARS_FILE" != '' ]]; then
-        var_files=" -var-file=$(realpath -- "$ACTION_TFVARS_FILE") "
+        var_files+=("-var-file=$(realpath -- "$ACTION_TFVARS_FILE")")
       fi
 
-      tf_vars_file="$(mktemp "${RUNNER_TEMP:?}/tfvars-apply.XXXXXX")"
-      chmod 600 "$tf_vars_file"
-      trap 'rm -f -- "$tf_vars_file"' EXIT
-      echo "$TF_VARS_MAP" |
-        jq -cr --arg q "'" \
-          'fromjson | .[] | "export TF_VAR_\(.key)=\($q)\(.value | tostring)\($q)"' \
-          > "$tf_vars_file"
-      source "$tf_vars_file"
-      rm -f -- "$tf_vars_file"
-      trap - EXIT
+      if [[ -n "$RESOLVED_INPUTS_FILE" ]]; then
+        var_files+=("-var-file=$RESOLVED_INPUTS_FILE")
+      fi
 
       re='^[0-9]+$'
       if ! [[ "$ACTION_TF_PARALLELISM" =~ $re ]]; then
@@ -1256,7 +1202,7 @@ runs:
       fi
 
       "${tf_bin}" -chdir="${ACTION_CHDIR}" \
-        apply ${var_files} ${tf_destroy_args} -auto-approve -input=false $tf_parallelism \
+        apply "${var_files[@]}" ${tf_destroy_args} -auto-approve -input=false $tf_parallelism \
         ${concise};tf_apply_exit_code=$?
       if [[ "$ACTION_SOLUTION" != '' ]];then set -e; fi;
       echo "exit-code=$(echo ${tf_apply_exit_code})" >> "$GITHUB_OUTPUT"
@@ -1422,43 +1368,43 @@ runs:
 
   - name: "${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }} Plan as String"
     id: plantostring
-    if: (inputs.apply != 'true')
+    if: inputs.plan == 'true'
     shell: bash
+    env:
+      IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
+      ACTION_CHDIR: ${{ inputs.chdir }}
+      IAC_BIN: ${{ inputs.iac-provider == 'opentofu' && 'tofu' || inputs.iac-provider }}
     run: |
-      ${{ inputs.iac-provider == 'opentofu' && 'tofu' || inputs.iac-provider }} \
-        -chdir="${{inputs.chdir}}" \
-          show -no-color "${{steps.artifact-names.outputs.plan-binary-name}}" > ./tf_plan_output.txt
-      ${{ inputs.iac-provider == 'opentofu' && 'tofu' || inputs.iac-provider }} \
-        -chdir="${{inputs.chdir}}" \
-          show -json "${{steps.artifact-names.outputs.plan-binary-name}}" > ./tf_plan_output.json
+      "$IAC_BIN" -chdir="$ACTION_CHDIR" show -no-color "$IAC_WORK_DIR/plan.tfplan" > "$IAC_WORK_DIR/tf_plan_output.txt"
 
   - name: Generate Infracost diff
     shell: bash
-    if: (inputs.apply != 'true') && (inputs.INFRACOST_API_KEY != '')
-    continue-on-error: true   # allow failure for cost reporting steps
-    run: |2
-
-      infracost breakdown --path ./tf_plan_output.json --out-file=infracost.txt
-      infracost breakdown --path ./tf_plan_output.json --format json --out-file=infracost.json
-      cat infracost.txt
+    if: inputs.plan == 'true' && inputs.INFRACOST_API_KEY != ''
+    continue-on-error: true
+    env:
+      IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
+    run: infracost breakdown --path "$IAC_WORK_DIR/tfplan.json" --out-file="$IAC_WORK_DIR/infracost.txt"
 
     # Publish Plan as task summary
   - name: Publish ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }} Plan to Task Summary
     id: plantosummary
-    if: (inputs.apply != 'true')
+    if: inputs.plan == 'true'
     uses: actions/github-script@v8
+    env:
+      PLAN_TEXT: ${{ steps.work-files.outputs.directory }}/tf_plan_output.txt
+      COST_TEXT: ${{ steps.work-files.outputs.directory }}/infracost.txt
     with:
       result-encoding: string
       script: |
         try {
           const fs = require('fs')
-          if (fs.existsSync('./tf_plan_output.txt')){
-            const hPlanOutput = fs.readFileSync('./tf_plan_output.txt')
+          if (fs.existsSync(process.env.PLAN_TEXT)){
+            const hPlanOutput = fs.readFileSync(process.env.PLAN_TEXT)
             if (typeof hPlanOutput != 'undefined'){
               const sPlanOutput = hPlanOutput.toString()
               let sInfraCostBreakdown = "";
-              if (fs.existsSync('./infracost.txt')){
-                let hInfraCostBreakdown = fs.readFileSync('./infracost.txt')
+              if (fs.existsSync(process.env.COST_TEXT)){
+                let hInfraCostBreakdown = fs.readFileSync(process.env.COST_TEXT)
                 if (typeof hInfraCostBreakdown != 'undefined'){
                   sInfraCostBreakdown = hInfraCostBreakdown.toString()
                 }
@@ -1492,40 +1438,35 @@ runs:
           core.setFailed(err)
         }
 
+  - id: plan-metadata
+    name: Prepare plan status metadata
+    if: inputs.plan == 'true' && inputs.upload-plan-artifact == 'true'
+    shell: bash
+    env:
+      PROVIDER: ${{ inputs.iac-provider }}
+      PLAN_EXIT_CODE: ${{ steps.plan.outputs.tf-plan-exit-code }}
+      STACK: ${{ steps.tf-folder.outputs.value }}
+      LOCATION: ${{ inputs.location }}
+      SOLUTION: ${{ inputs.solution }}
+    run: |
+      case "$PROVIDER:$PLAN_EXIT_CODE" in
+        terraform:0|terraform:2|opentofu:0|opentofu:2) ;;
+        *) exit 1 ;;
+      esac
+      directory="$(mktemp -d "${RUNNER_TEMP:?}/stax-plan-metadata.XXXXXX")"
+      printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
+      jq -n --arg provider "$PROVIDER" --argjson exit_code "$PLAN_EXIT_CODE" \
+        '{provider: $provider, exit_code: $exit_code, changes: ($exit_code == 2)}' > "$directory/plan-status.json"
+      printf 'name=%s-plan-%s%s-%s\n' "$PROVIDER" "$SOLUTION" "$STACK" "$LOCATION" >> "$GITHUB_OUTPUT"
+
   - uses: actions/upload-artifact@v7
-    name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan
-    if: (inputs.plan == 'true' && inputs.upload-plan-artifact == 'true')
+    name: Upload plan status metadata
+    if: steps.plan-metadata.outcome == 'success'
     with:
-      name: ${{ steps.artifact-names.outputs.plan-artifacts-name }}
-      path: "${{ steps.artifact-names.outputs.plan-binary-path }}"
+      name: ${{ steps.plan-metadata.outputs.name }}
+      path: ${{ steps.plan-metadata.outputs.directory }}/plan-status.json
       if-no-files-found: error
-      overwrite: true   # Artifacts are stored persistenly on self hosted runners so we need to overwrite
-
-  - uses: actions/upload-artifact@v7
-    name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan txt
-    with:
-      name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-as-text"
-      path: "./tf_plan_output.txt"
-      if-no-files-found: ignore
-      overwrite: true   # Artifacts are stored persistenly on self hosted runners so we need to overwrite
-
-  - uses: actions/upload-artifact@v7
-    if: (inputs.plan == 'true') && (inputs.INFRACOST_API_KEY != '')
-    name: Upload Terracost report
-    with:
-      name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-infracost-report"
-      path: "./infracost.json"
-      if-no-files-found: ignore
-      overwrite: true   # Artifacts are stored persistenly on self hosted runners so we need to overwrite
-
-  - uses: actions/upload-artifact@v7
-    if: (inputs.plan == 'true') && (inputs.INFRACOST_API_KEY != '')
-    name: Upload Terracost markdown
-    with:
-      name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-infracost-report-md"
-      path: "./infracost.txt"
-      if-no-files-found: ignore
-      overwrite: true   # Artifacts are stored persistenly on self hosted runners so we need to overwrite
+      overwrite: true
 
   - name: Add pipeline job backlink
     if: ${{ !cancelled() }}
@@ -1533,13 +1474,21 @@ runs:
     with:
       job-name: ${{ github.job }}
 
-  - name: Clean up plan and variable files
+  - name: Remove IaC working files and artifact staging
     if: always()
     shell: bash
+    env:
+      IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
+      METADATA_DIR: ${{ steps.plan-metadata.outputs.directory }}
+      RESOLVED_INPUTS_FILE: ${{ inputs.resolved-inputs-file }}
     run: |
-      plan_binary_path="${{ steps.artifact-names.outputs.plan-binary-path }}"
-      if [[ -n "$plan_binary_path" ]]; then
-        rm -f -- "$plan_binary_path"
+      if [[ -n "$IAC_WORK_DIR" ]]; then rm -rf -- "$IAC_WORK_DIR"; fi
+      if [[ -n "$METADATA_DIR" ]]; then rm -rf -- "$METADATA_DIR"; fi
+      if [[ "${RESOLVED_INPUTS_FILE%/*}" == "$RUNNER_TEMP"/resolved-stack-inputs-* &&
+            "${RESOLVED_INPUTS_FILE##*/}" == "inputs.json" ]]; then
+        rmdir_after="${RESOLVED_INPUTS_FILE%/*}"
+        if [[ "${rmdir_after%/*}" == "$RUNNER_TEMP" && ! -L "$rmdir_after" ]]; then
+          rm -f -- "$RESOLVED_INPUTS_FILE"
+          rmdir -- "$rmdir_after"
+        fi
       fi
-      rm -f -- tfplan.json ./tf_plan_output.json
-      rm -f -- "${RUNNER_TEMP:?}"/tfvars-plan.* "${RUNNER_TEMP:?}"/tfvars-apply.*

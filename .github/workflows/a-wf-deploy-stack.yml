@@ -959,9 +959,7 @@ jobs:
       tf-output-secrets: ${{ (toJson(fromJson(inputs.data)['output-secret']) == 'null') && '[]' || toJson(fromJson(inputs.data)['output-secret'])
         }}
       tf-vars-type: "fromjson"
-      generate-source-artifact: ${{ 'false' }}
       upload-plan-artifact: ${{ toJson(fromJson(inputs.data)['upload_plan_artifact']) != 'false' }}
-      # relative-module-path: "../../" # only used when generate-source-artifact: true, current bug: multiple stacks lead to multiple source artifacts with same name ~> error
       environment: "${{ fromJson(inputs.env)['environment'] }}"
       runs-on: ${{ fromJson(inputs.data)['runs-on'] || 'ubuntu-latest' }}
       dry-run: ${{ fromJson(inputs.env)['dry_run'] || 'true' }}

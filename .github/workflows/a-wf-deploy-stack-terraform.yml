@@ -123,21 +123,11 @@ on:
         description: "terraform tfvars-map"
         default: "[]" # [\"VAR_A\"]
         type: string
-      generate-source-artifact:
-        required: false
-        default: "false"
-        description: "generate tars of source code"
-        type: string
       upload-plan-artifact:
         required: false
         default: true
-        description: "Upload the binary saved plan artifact"
+        description: "Upload plan status metadata"
         type: boolean
-      relative-module-path:
-        required: false
-        default: "../../"
-        description: "relative path to module folder"
-        type: string
       actions-repository:
         required: false
         default: "GEBITSolutions/stax"
@@ -212,7 +202,6 @@ jobs:
     outputs:
       # Test if outputs are valid
       plan-artifacts-name: ${{ steps.plan.outputs.plan-artifacts-name }}
-      plan-binary-name: ${{ steps.plan.outputs.plan-binary-name }}
       plan-exit-code: ${{ steps.plan.outputs.plan-exit-code }}
     env:
       ARM_CLIENT_ID: ${{ vars.ARM_CLIENT_ID || secrets.ARM_CLIENT_ID }}
@@ -416,6 +405,7 @@ jobs:
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
         pipeline-globals: ${{ inputs.pipeline-globals }}
+        output-mode: private-file
         allowNull: ${{ inputs.destroy }}
 
     - id: convert-inputs-ssm
@@ -430,6 +420,7 @@ jobs:
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
         pipeline-globals: ${{ inputs.pipeline-globals }}
+        output-mode: private-file
         allowNull: ${{ inputs.destroy }}
         environment-name: ${{ env.ENVIRONMENT }}
         ssm-parameter-prefix: ${{ vars.REPO_KEYSTORE_SSM_PREFIX }}
@@ -452,6 +443,7 @@ jobs:
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
         pipeline-globals: ${{ inputs.pipeline-globals }}
+        output-mode: private-file
         allowNull: ${{ inputs.destroy }}
         environment-name: ${{ env.ENVIRONMENT }}
         key-vault-url: ${{ vars.REPO_KEYSTORE_KEY_VAULT_URL || '' }}
@@ -473,6 +465,7 @@ jobs:
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
         pipeline-globals: ${{ inputs.pipeline-globals }}
+        output-mode: private-file
         allowNull: ${{ inputs.destroy }}
         environment-name: ${{ env.ENVIRONMENT }}
         key-vault-url: ${{ vars.REPO_KEYSTORE_KEY_VAULT_URL || '' }}
@@ -513,14 +506,12 @@ jobs:
         backend-state-use-lockfile: ${{ format('{0}', fromJson(inputs.env)['state_use_lockfile']) || 'true' }}
         backend-state-use-path-style: ${{ fromJson(inputs.env)['state_use_path_style'] || 'false' }}
         tfvars-file: ${{inputs.tfvars-file != '' && format('{0}/{1}', 'source_repo' , inputs.tfvars-file) || '' }}
-        tf-vars: ${{ steps.convert-inputs-ssm.outputs.tf-vars-map || steps.convert-inputs-key-vault-keystore.outputs.tf-vars-map
-          || steps.convert-inputs-key-vault.outputs.tf-vars-map || steps.convert-inputs.outputs.tf-vars-map || '{}' }}
+        resolved-inputs-file: ${{ steps.convert-inputs-ssm.outputs.resolved-inputs-file || steps.convert-inputs-key-vault-keystore.outputs.resolved-inputs-file
+          || steps.convert-inputs-key-vault.outputs.resolved-inputs-file || steps.convert-inputs.outputs.resolved-inputs-file }}
         local-terraform-state: ${{ inputs.local-terraform-state || fromJson(inputs.data)['local_terraform_state'] || 'false'
           }}
         tf-log-level: ${{ fromJson(inputs.env)['tf_log_level'] || vars.TF_LOG_LEVEL || 'DEBUG' }}
-        generate-source-artifact: ${{inputs.generate-source-artifact}}
         upload-plan-artifact: ${{ inputs.upload-plan-artifact && 'true' || 'false' }}
-        relative-module-path: ${{inputs.relative-module-path}}
         stage: ${{ env.STAGE }}
         location: ${{ inputs.location || env.DEFAULT_LOCATION }}
         TF_PROVIDER_GH_TOKEN: ${{ env.CI_GITHUB_TOKEN_TERRAFORM || secrets.CI_GITHUB_TOKEN_TERRAFORM }}
@@ -748,6 +739,7 @@ jobs:
         convertInputs: ${{ inputs.tf-vars-input }}
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
+        output-mode: private-file
         pipeline-globals: ${{ inputs.pipeline-globals }}
         allowNull: ${{ inputs.destroy }}
 
@@ -763,6 +755,7 @@ jobs:
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
         pipeline-globals: ${{ inputs.pipeline-globals }}
+        output-mode: private-file
         allowNull: ${{ inputs.destroy }}
         environment-name: ${{ env.ENVIRONMENT }}
         ssm-parameter-prefix: ${{ vars.REPO_KEYSTORE_SSM_PREFIX }}
@@ -785,6 +778,7 @@ jobs:
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
         pipeline-globals: ${{ inputs.pipeline-globals }}
+        output-mode: private-file
         allowNull: ${{ inputs.destroy }}
         environment-name: ${{ env.ENVIRONMENT }}
         key-vault-url: ${{ vars.REPO_KEYSTORE_KEY_VAULT_URL || '' }}
@@ -806,6 +800,7 @@ jobs:
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         config-globals: ${{ inputs.globals }}
         pipeline-globals: ${{ inputs.pipeline-globals }}
+        output-mode: private-file
         allowNull: ${{ inputs.destroy }}
         environment-name: ${{ env.ENVIRONMENT }}
         key-vault-url: ${{ vars.REPO_KEYSTORE_KEY_VAULT_URL || '' }}
@@ -846,8 +841,8 @@ jobs:
         backend-state-use-lockfile: ${{ format('{0}', fromJson(inputs.env)['state_use_lockfile']) || 'true' }}
         backend-state-use-path-style: ${{ fromJson(inputs.env)['state_use_path_style'] || 'false' }}
         tfvars-file: ${{inputs.tfvars-file != '' && format('{0}/{1}', 'source_repo' , inputs.tfvars-file) || '' }}
-        tf-vars: ${{ steps.convert-inputs-ssm.outputs.tf-vars-map || steps.convert-inputs-key-vault-keystore.outputs.tf-vars-map
-          || steps.convert-inputs-key-vault.outputs.tf-vars-map || steps.convert-inputs.outputs.tf-vars-map || '{}' }}
+        resolved-inputs-file: ${{ steps.convert-inputs-ssm.outputs.resolved-inputs-file || steps.convert-inputs-key-vault-keystore.outputs.resolved-inputs-file
+          || steps.convert-inputs-key-vault.outputs.resolved-inputs-file || steps.convert-inputs.outputs.resolved-inputs-file }}
         local-terraform-state: ${{ inputs.local-terraform-state || fromJson(inputs.data)['local_terraform_state'] || 'false'
           }}
         tf-log-level: ${{ fromJson(inputs.env)['tf_log_level'] || vars.TF_LOG_LEVEL || 'DEBUG' }}
