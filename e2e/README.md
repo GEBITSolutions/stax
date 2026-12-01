@@ -8,7 +8,7 @@ Each scenario covers one part of the framework with the most common setup, not e
 |---|---|---|---|
 | CLI new project | `e2e-cli.yml` | generated | `stax init` and `stax add` create a valid config; the generated `deploy.yml` matches the inputs and secrets of the reusable workflows; the configs in `e2e/configs` are valid |
 | Config resolution | `e2e-config.yml` | `config-base.yaml`, `config-overlay.yaml`, `state-azure.yaml`, `state-aws.yaml` | deployment values from the later file win; globals stay per file; explicit and implicit (`stack.<id>.var.<key>`) dependencies across files; `group-` and `>` stack filters; `if` conditions; Azure and AWS state configs resolve with `config-profile: state` and `a-wf-deploy-state.yml` dry-runs without deploying |
-| Infrastructure plan | `e2e-iac-plan.yml` | `iac-plan.yaml` | OpenTofu and Terraform plans (local state, no cloud provider) contain values from config and pipeline globals; a script stack in the next layer receives globals and `DRY_RUN=true`; nothing is applied |
+| Infrastructure plan | `e2e-iac-plan.yml` | `iac-plan.yaml` | OpenTofu and Terraform provider-free plans validate config and pipeline globals plus an inert sentinel inside the fixture; their artifacts contain only `plan-status.json` with provider, exit code and change status, never the sentinel or plan files. A third plan opts out of upload. A script stack receives globals and `DRY_RUN=true`; nothing is applied. |
 | Site and image builds | `e2e-sites.yml` | `sites.yaml` | a GitHub Pages MkDocs site and a Docker image are built; nothing is published or pushed |
 | Deploy and destroy | `e2e-deploy.yml` | `deploy.yaml` | an OpenTofu apply stores its output in the GitHub Environment `e2e`; a script stack receives it and stores a derived value; the OpenTofu stack is destroyed |
 
@@ -25,7 +25,9 @@ Job assertions refresh pending jobs through their individual Jobs API endpoint, 
 ## Files
 
 - `configs/`: deploy configs, one per scenario (two for config resolution, plus two state configs).
-- `stacks/echo/`: OpenTofu/Terraform module with a single `terraform_data` resource; its `message` output echoes `example_input`.
+- `stacks/echo/`: OpenTofu/Terraform module with a single `terraform_data` resource; its `message` output echoes `example_input`. For infrastructure plans, a precondition checks the expected global and inert sentinel before the artifact checks run.
 - `scripts/`: `check-inputs.sh` fails unless every input `expect_<name>` equals `<name>`; `consume.sh` checks the value received from `e2e-tofu` and stores a derived value.
 - `sites/mkdocs/`, `docker/`: minimal site and image sources.
 - `assert/`: `config.mjs` checks the config resolution outputs; `state.mjs` checks the state backend dry runs; `run.sh` checks jobs, artifacts and Environment variables of the current run.
+
+The infrastructure-plan scenario downloads both status artifacts and checks their exact file set and metadata (`exit_code: 2`, `changes: true`). It checks that neither includes the inert input and that the opted-out stack produced no artifact. Resolved inputs reach the plans through private temporary variable files; the scenario does not export them or binary/text plans as artifacts.

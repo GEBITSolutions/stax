@@ -8,6 +8,7 @@ deployment:
 
 globals:
   app_name: stax-e2e
+  inert_sentinel: e2e-inert-input-sentinel-6f9c
 
 stacks:
   - id: e2e-tofu-plan
@@ -20,6 +21,8 @@ stacks:
     opentofu_version: "1.13.2"
     input:
       - example_input: global.config.var.app_name
+      - expected_input: stax-e2e
+      - inert_sentinel: global.config.var.inert_sentinel
 
   - id: e2e-terraform-plan
     name: E2E Plan Terraform
@@ -31,6 +34,22 @@ stacks:
     terraform_version: "1.17.0"
     input:
       - example_input: global.pipeline.var.stage
+      - expected_input: e2e
+      - inert_sentinel: global.config.var.inert_sentinel
+
+  - id: e2e-tofu-no-artifact
+    name: E2E Plan Opt-out
+    type: opentofu
+    folder: echo
+    stack_base_path: e2e/stacks
+    local_backend: true
+    local_terraform_state: true
+    opentofu_version: "1.13.2"
+    upload_plan_artifact: false
+    input:
+      - example_input: global.config.var.app_name
+      - expected_input: stax-e2e
+      - inert_sentinel: global.config.var.inert_sentinel
 
   - id: e2e-script-plan
     name: E2E Plan Script
