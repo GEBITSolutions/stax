@@ -1441,23 +1441,18 @@ runs:
 
   - id: plan-metadata
     name: Prepare plan status metadata
-    if: inputs.plan == 'true' && inputs.upload-plan-artifact == 'true'
+    if: inputs.plan == 'true' && inputs.upload-plan-artifact == 'true' && steps.plan.outcome == 'success'
     shell: bash
     env:
+      IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
       PROVIDER: ${{ inputs.iac-provider }}
       PLAN_EXIT_CODE: ${{ steps.plan.outputs.tf-plan-exit-code }}
       STACK: ${{ steps.tf-folder.outputs.value }}
       LOCATION: ${{ inputs.location }}
       SOLUTION: ${{ inputs.solution }}
     run: |
-      case "$PROVIDER:$PLAN_EXIT_CODE" in
-        terraform:0|terraform:2|opentofu:0|opentofu:2) ;;
-        *) exit 1 ;;
-      esac
-      directory="$(mktemp -d "${RUNNER_TEMP:?}/stax-plan-metadata.XXXXXX")"
-      printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
       jq -n --arg provider "$PROVIDER" --argjson exit_code "$PLAN_EXIT_CODE" \
-        '{provider: $provider, exit_code: $exit_code, changes: ($exit_code == 2)}' > "$directory/plan-status.json"
+        '{provider: $provider, exit_code: $exit_code, changes: ($exit_code == 2)}' > "$IAC_WORK_DIR/plan-status.json"
       printf 'name=%s-plan-%s%s-%s\n' "$PROVIDER" "$SOLUTION" "$STACK" "$LOCATION" >> "$GITHUB_OUTPUT"
 
   - uses: actions/upload-artifact@v7
@@ -1465,7 +1460,7 @@ runs:
     if: steps.plan-metadata.outcome == 'success'
     with:
       name: ${{ steps.plan-metadata.outputs.name }}
-      path: ${{ steps.plan-metadata.outputs.directory }}/plan-status.json
+      path: ${{ steps.work-files.outputs.directory }}/plan-status.json
       if-no-files-found: error
       overwrite: true
 
@@ -1475,16 +1470,14 @@ runs:
     with:
       job-name: ${{ github.job }}
 
-  - name: Remove IaC working files and artifact staging
+  - name: Remove IaC working files
     if: always()
     shell: bash
     env:
       IAC_WORK_DIR: ${{ steps.work-files.outputs.directory }}
-      METADATA_DIR: ${{ steps.plan-metadata.outputs.directory }}
       RESOLVED_INPUTS_FILE: ${{ inputs.resolved-inputs-file }}
     run: |
       if [[ -n "$IAC_WORK_DIR" ]]; then rm -rf -- "$IAC_WORK_DIR"; fi
-      if [[ -n "$METADATA_DIR" ]]; then rm -rf -- "$METADATA_DIR"; fi
       if [[ "${RESOLVED_INPUTS_FILE%/*}" == "$RUNNER_TEMP"/resolved-stack-inputs-* &&
             "${RESOLVED_INPUTS_FILE##*/}" == "inputs.json" ]]; then
         rmdir_after="${RESOLVED_INPUTS_FILE%/*}"

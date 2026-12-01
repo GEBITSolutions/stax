@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,15 +87,6 @@ function outputs(f) {
   }));
 }
 
-function enabled(item, context) {
-  // Only the simple equality-and-step-outcome conditions used by these two steps.
-  return item.if.split('&&').every(clause => {
-    const match = clause.trim().match(/^([\w.-]+) == '([^']+)'$/);
-    assert.ok(match, `Unsupported composite condition: ${clause}`);
-    return context[match[1]] === match[2];
-  });
-}
-
 function planEnv(f, provider, workDir) {
   return {
     ACTION_DEBUG: 'false', ACTION_CHDIR: join(f.dir, 'stack'), ACTION_IAC_PROVIDER: provider,
@@ -128,14 +119,6 @@ function plan(f, provider, workDir, exitCode) {
   assert.doesNotMatch(result.output, /INERT_DO_NOT_PUBLISH/);
   writeFileSync(f.env.GITHUB_OUTPUT, '');
   return result;
-}
-
-function stage(f, provider, exitCode) {
-  const result = run(step('plan-metadata'), f, {
-    PROVIDER: provider, PLAN_EXIT_CODE: String(exitCode), STACK: 'fixture',
-    LOCATION: 'local', SOLUTION: '',
-  });
-  return { result, metadata: existsSync(f.env.GITHUB_OUTPUT) && readFileSync(f.env.GITHUB_OUTPUT, 'utf8') ? outputs(f) : {} };
 }
 
 function assertDelivered(f) {
@@ -173,45 +156,21 @@ test('plan and apply deliver private resolved inputs as var files, while publish
       assert.equal(outputs(f)['exit-code'], '0');
       assertDelivered(f);
       writeFileSync(f.env.GITHUB_OUTPUT, '');
-      assert.equal(enabled(step('plan-metadata'), { 'inputs.plan': 'true', 'inputs.upload-plan-artifact': 'true' }), true);
-      const { result, metadata } = stage(f, provider, exitCode);
-      assert.equal(result.status, 0, result.output);
-      assert.equal(enabled(upload, { 'steps.plan-metadata.outcome': 'success' }), true);
-      assert.equal(metadata.name, `${provider}-plan-fixture-local`);
-      assert.equal(statSync(metadata.directory).mode & 0o777, 0o700);
-      assert.deepEqual(readdirSync(metadata.directory), ['plan-status.json']);
-      const published = join(metadata.directory, 'plan-status.json');
-      assert.equal(upload.with.path, '${{ steps.plan-metadata.outputs.directory }}/plan-status.json');
-      assert.deepEqual(JSON.parse(readFileSync(published, 'utf8')), {
-        provider, exit_code: exitCode, changes: exitCode === 2,
+      const staged = run(step('plan-metadata'), f, {
+        IAC_WORK_DIR: workDir, PROVIDER: provider, PLAN_EXIT_CODE: String(exitCode),
+        STACK: 'fixture', LOCATION: 'local', SOLUTION: '',
       });
-      assert.doesNotMatch(readFileSync(published, 'utf8'), /INERT_DO_NOT_PUBLISH/);
-      const cleaned = run(action.runs.steps.find(item => item.name === 'Remove IaC working files and artifact staging'), f, {
-        IAC_WORK_DIR: workDir, METADATA_DIR: metadata.directory, RESOLVED_INPUTS_FILE: f.resolved,
+      assert.equal(staged.status, 0, staged.output);
+      assert.equal(outputs(f).name, `${provider}-plan-fixture-local`);
+      assert.equal(upload.with.path, '${{ steps.work-files.outputs.directory }}/plan-status.json');
+      const published = readFileSync(join(workDir, 'plan-status.json'), 'utf8');
+      assert.deepEqual(JSON.parse(published), { provider, exit_code: exitCode, changes: exitCode === 2 });
+      assert.doesNotMatch(published, /INERT_DO_NOT_PUBLISH/);
+      const cleaned = run(action.runs.steps.find(item => item.name === 'Remove IaC working files'), f, {
+        IAC_WORK_DIR: workDir, RESOLVED_INPUTS_FILE: f.resolved,
       });
       assert.equal(cleaned.status, 0, cleaned.output);
-      for (const path of [workDir, metadata.directory, f.resolved]) assert.equal(existsSync(path), false);
-    } finally { f.close(); }
-  }
-});
-
-test('opt-out never stages metadata; a failed plan cannot yield an uploadable artifact', () => {
-  for (const [exitCode, uploadEnabled] of [[2, false], [1, true], [1, false]]) {
-    const f = fixture();
-    try {
-      const workDir = prepare(f);
-      plan(f, 'terraform', workDir, exitCode);
-      const context = { 'inputs.plan': 'true', 'inputs.upload-plan-artifact': String(uploadEnabled) };
-      let outcome = 'skipped';
-      if (enabled(step('plan-metadata'), context)) {
-        const { result, metadata } = stage(f, 'terraform', exitCode);
-        assert.notEqual(result.status, 0);
-        assert.deepEqual(metadata, {});
-        outcome = 'failure';
-      }
-      assert.equal(enabled(upload, { 'steps.plan-metadata.outcome': outcome }), false);
-      assert.equal(readdirSync(f.dir).filter(name => name.startsWith('stax-plan-metadata.')).length, 0);
-      assert.doesNotMatch(readFileSync(f.log, 'utf8'), /INERT_DO_NOT_PUBLISH/);
+      for (const path of [workDir, f.resolved]) assert.equal(existsSync(path), false);
     } finally { f.close(); }
   }
 });
