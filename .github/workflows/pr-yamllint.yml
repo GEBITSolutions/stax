@@ -38,7 +38,11 @@ jobs:
         shell: bash
         env:
           CONFIG: ${{ inputs.yamllint-config }}
-        run: yamllint -c "$CONFIG" .github configs
+        # configs/ holds deploy configs. Repos without deployments do not have it.
+        run: |
+          paths=(.github)
+          [[ -d configs ]] && paths+=(configs)
+          yamllint -c "$CONFIG" "${paths[@]}"
       - name: Validate deploy configs against the selected STAX schema
         shell: bash
         run: |
