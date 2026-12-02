@@ -1,3 +1,15 @@
+## Release 1.16.2
+
+Merged PRs: 72, 82
+
+### Changes
+
+- Remove Copilot workflow migration guidance from the release notes documentation. ([#72](https://github.com/GEBITSolutions/stax/pull/72))
+
+### Merged without release notes
+
+- Build Zensical sites to an app_location outside docs_path and keep SWA IP whitelists ([#82](https://github.com/GEBITSolutions/stax/pull/82))
+
 ## Release 1.16.1
 
 Merged PRs: 81
