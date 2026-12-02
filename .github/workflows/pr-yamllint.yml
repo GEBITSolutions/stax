@@ -22,10 +22,10 @@ jobs:
     name: Validate GitHub Actions Workflows
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: GEBITSolutions/stax
           ref: ${{ inputs.framework-ref }}
