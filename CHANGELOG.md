@@ -1,3 +1,11 @@
+## Release 1.16.3
+
+Merged PRs: 84
+
+### Changes
+
+- Fix `pr-yamllint.yml` failures in repositories without `configs/`. ([#84](https://github.com/GEBITSolutions/stax/pull/84))
+
 ## Release 1.16.2
 
 Merged PRs: 72, 82
