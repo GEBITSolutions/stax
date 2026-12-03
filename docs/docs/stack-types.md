@@ -8,8 +8,19 @@ Checked boxes indicate support. Unchecked boxes indicate planned support, not av
 
 - [x] **Terraform** (`terraform`): provision cloud infrastructure.
 - [x] **OpenTofu** (`opentofu`): provision cloud infrastructure.
-- [x] **Bicep** (`bicep`): provision Azure infrastructure.
+- [x] **Bicep** (`bizep`): provision Azure infrastructure. The type id is spelled `bizep`, not `bicep`: `bicep` fails validation as an unknown type.
 - [ ] **CDK**: planned, not supported yet.
+
+### Bicep templates
+
+`type: bizep` requires `template`, the path to your Bicep file. The type id keeps its historical spelling.
+
+```yaml
+stacks:
+  - id: storage
+    type: bizep
+    template: bicep/main.bicep
+```
 
 ## Docker and image builds
 
@@ -18,7 +29,31 @@ Checked boxes indicate support. Unchecked boxes indicate planned support, not av
 
 ### Docker images
 
-`type: docker-build-push` takes `dockerfile_folder` (the build context containing the Dockerfile) and `image_name`, and pushes to GHCR or the registry given as `docker_registry_url`. `no_cache` and `registry` are optional; `input-gh-secrets` passes build secrets.
+`type: docker-build-push` takes `dockerfile_folder` (the build context containing the Dockerfile) and `image_name`, and pushes to GHCR by default. `no_cache` and `registry` are optional; `input-gh-secrets` passes build secrets.
+
+#### Push to another registry
+
+To push to a registry other than GHCR, set three things:
+
+1. `registry`: any value other than `ghcr`. STAX only compares this value with `ghcr`; it does not use it as the registry address. `ghcr.io` counts as another registry, so leave `registry` out or use `ghcr` to stay on GHCR.
+2. `docker_registry_url` under `input`: the registry host, for example `registry.example.com`. The image is pushed as `<docker_registry_url>/<image_name>`. Without this input, the job fails with `Non-GHCR docker-build-push stacks require input.docker_registry_url`.
+3. The registry sign-in as GitHub secrets that the stack workflow can read: `DOCKER_REGISTRY_USERNAME` and `DOCKER_REGISTRY_PASSWORD`. To use secrets with other names, map them in `input-gh-secrets` with the keys `DOCKER_USERNAME_SECRET_NAME` and `DOCKER_PASSWORD_SECRET_NAME`; each value is the name of the GitHub secret to read.
+
+```yaml
+stacks:
+  - id: app
+    type: docker-build-push
+    dockerfile_folder: docker/app
+    image_name: my-app
+    registry: custom
+    input:
+      - docker_registry_url: registry.example.com
+    input-gh-secrets:
+      DOCKER_USERNAME_SECRET_NAME: MY_REGISTRY_USER
+      DOCKER_PASSWORD_SECRET_NAME: MY_REGISTRY_TOKEN
+```
+
+Omit `input-gh-secrets` when your secrets are named `DOCKER_REGISTRY_USERNAME` and `DOCKER_REGISTRY_PASSWORD`.
 
 Optional `platforms` lists the container platforms to build, for example `platforms: [linux/amd64, linux/arm64]`. The workflow sets up QEMU and Buildx, so foreign architectures build through emulation; the template's base image must support them. Unset, `platforms` keeps the previous behaviour and builds only `linux/amd64`.
 
@@ -60,7 +95,7 @@ STAX injects `stax_build_target`, `stax_stack_id`, `stax_env`, `stax_git_sha` an
 | `build_target` | Credentials | Publish |
 |---|---|---|
 | `azure` (default) | `ARM_*` and `OIDC_ENABLED`, unchanged | Compute Gallery image version. `destroy` is rejected. |
-| `hetzner` | `HCLOUD_TOKEN` on the GitHub Environment | Labelled snapshot. `keep_last` (default 3) deletes older matches. `destroy: true` deletes matches beyond `keep_last`, or all of them when `keep_last` is 0. |
+| `hetzner` | `HCLOUD_TOKEN` on the GitHub Environment, or a reference in `hetzner.token` or `credentials.HCLOUD_TOKEN` (see [Secrets and credentials](configuration.md#secrets-and-credentials)); set only one of the two | Labelled snapshot. `keep_last` (default 3) deletes older matches. `destroy: true` deletes matches beyond `keep_last`, or all of them when `keep_last` is 0. |
 | `aws` | Reserved | Not implemented. `stax validate config` warns; the workflow fails. The output names will not change when an AMI executor is added. |
 
 `azure` fields are `image_resource_group_name`, `gallery_name`, `image_definition_name`, `image_version` and `target_regions`. The same names at the top level of the stack are deprecated aliases. Configs that still pass them through `input` do not need either form.
@@ -113,10 +148,29 @@ stacks:
 
 ## Scripts
 
-Use the `script` workflow type to run custom scripts:
+- [x] **Bash** (`script`): run a shell script from your repository.
 
-- [x] **Bash**: run shell scripts.
-- [x] **Python**: run Python scripts.
+`type: script` starts the file at `script` with `bash`, whatever its extension or shebang line. STAX passes the stack inputs as `export name=value` lines in the first argument. Evaluate that argument at the top of your script to define them; [Your first config](your-first-config.md) shows a complete script.
+
+STAX does not run Python files directly. To run a Python program, call it from a Bash script, and make sure the runner has the Python version you need:
+
+```bash
+#!/usr/bin/env bash
+# scripts/report.sh
+set -euo pipefail
+eval "${1:-}"
+
+python3 scripts/report.py "${stage}"
+```
+
+```yaml
+stacks:
+  - id: report
+    type: script
+    script: scripts/report.sh
+    input:
+      - global.pipeline.var.stage
+```
 
 ## Configuration management
 
