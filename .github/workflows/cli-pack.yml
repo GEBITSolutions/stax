@@ -39,7 +39,17 @@ jobs:
       - run: npm pack
       - name: Smoke packed CLI global and project-local installs
         run: node scripts/smoke-package.mjs "gebit-stax-cli-$VERSION.tgz"
-      - uses: actions/upload-artifact@v7
+      - name: Upload CLI package
+        if: ${{ github.server_url == 'https://github.com' }}
+        uses: ./.github/actions/upload-artifact-cloud
+        with:
+          name: stax-cli
+          path: cli/gebit-stax-cli-${{ inputs.version }}.tgz
+          if-no-files-found: error
+
+      - name: Upload CLI package (GHES)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./.github/actions/upload-artifact-ghes
         with:
           name: stax-cli
           path: cli/gebit-stax-cli-${{ inputs.version }}.tgz

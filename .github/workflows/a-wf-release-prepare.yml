@@ -509,8 +509,15 @@ jobs:
           console.log("Created branch:", branchName, "from commit:", commitSha);
 
     - name: Download release assets
-      if: inputs.assets-artifact != ''
-      uses: actions/download-artifact@v8
+      if: ${{ github.server_url == 'https://github.com' && (inputs.assets-artifact != '') }}
+      uses: ./.stax-trusted-actions/.github/actions/download-artifact-cloud
+      with:
+        name: ${{ inputs.assets-artifact }}
+        path: ${{ runner.temp }}/release-assets
+
+    - name: Download release assets (GHES)
+      if: ${{ github.server_url != 'https://github.com' && (inputs.assets-artifact != '') }}
+      uses: ./.stax-trusted-actions/.github/actions/download-artifact-ghes
       with:
         name: ${{ inputs.assets-artifact }}
         path: ${{ runner.temp }}/release-assets

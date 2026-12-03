@@ -1,0 +1,18 @@
+---
+name: Deploy Pages (GitHub.com)
+description: Deploy Pages (GitHub.com)
+inputs:
+  artifact-name:
+    description: Pages artifact name
+    required: true
+outputs:
+  page_url:
+    description: Deployed site URL
+    value: ${{ steps.deploy.outputs.page_url }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/deploy-pages@v5
+      id: deploy
+      with:
+        artifact_name: ${{ inputs.artifact-name }}

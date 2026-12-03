@@ -1,0 +1,17 @@
+---
+name: Upload Pages artifact (GitHub.com)
+description: Upload Pages artifact (GitHub.com)
+inputs:
+  name:
+    description: Artifact name
+    required: true
+  path:
+    description: Built site directory
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}

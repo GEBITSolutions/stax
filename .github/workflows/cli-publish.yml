@@ -32,7 +32,25 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - uses: actions/download-artifact@v8
+      - name: Checkout artifact actions
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-artifact-cloud
+            .github/actions/download-artifact-ghes
+
+      - name: Download CLI package
+        if: ${{ github.server_url == 'https://github.com' }}
+        uses: ./.github/actions/download-artifact-cloud
         with:
           name: stax-cli
+          path: ${{ github.workspace }}
+
+      - name: Download CLI package (GHES)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./.github/actions/download-artifact-ghes
+        with:
+          name: stax-cli
+          path: ${{ github.workspace }}
       - run: npm publish "./gebit-stax-cli-${{ inputs.version }}.tgz" --access public

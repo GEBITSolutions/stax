@@ -15,6 +15,9 @@ on:
       - .github/workflows/a-wf-deploy-stack-github-pages-site.yml
       - .github/actions/static-site-build/**
       - .github/actions/gh-create-deploy-config/**
+      - .github/actions/upload-artifact-*/**
+      - .github/actions/upload-pages-artifact-*/**
+      - .github/actions/deploy-pages-*/**
       - .github/scripts/github-pages-config*.mjs
       - .github/scripts/docs-release-config*.mjs
       - .github/workflows/release.yml

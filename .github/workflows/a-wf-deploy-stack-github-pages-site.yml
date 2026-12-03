@@ -150,7 +150,15 @@ jobs:
           publish-version: ${{ steps.config.outputs.docs-version != '' && steps.config.outputs.publish == 'true' }}
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
+        if: ${{ github.server_url == 'https://github.com' }}
+        uses: ./.github/actions/upload-pages-artifact-cloud
+        with:
+          name: ${{ steps.config.outputs.artifact-name }}
+          path: ${{ steps.build.outputs.site-dir }}
+
+      - name: Upload Pages artifact (GHES)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./.github/actions/upload-pages-artifact-ghes
         with:
           name: ${{ steps.config.outputs.artifact-name }}
           path: ${{ steps.build.outputs.site-dir }}
@@ -161,19 +169,38 @@ jobs:
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-ghes.outputs.page_url }}
     concurrency:
       group: github-pages-${{ github.repository }}
       cancel-in-progress: false
     outputs:
-      site-url: ${{ steps.deployment.outputs.page_url }}
+      site-url: ${{ steps.deployment.outputs.page_url || steps.deployment-ghes.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+      - name: Checkout framework actions
+        uses: actions/checkout@v7
         with:
-          artifact_name: ${{ needs.build.outputs.artifact-name }}
+          repository: ${{ inputs.actions-repository || 'GEBITSolutions/stax' }}
+          ref: ${{ inputs.actions-version || 'main' }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/deploy-pages-cloud
+            .github/actions/deploy-pages-ghes
+
+      - name: Deploy to GitHub Pages
+        if: ${{ github.server_url == 'https://github.com' }}
+        uses: ./.github/actions/deploy-pages-cloud
+        id: deployment
+        with:
+          artifact-name: ${{ needs.build.outputs.artifact-name }}
+
+      - name: Deploy to GitHub Pages (GHES)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./.github/actions/deploy-pages-ghes
+        id: deployment-ghes
+        with:
+          artifact-name: ${{ needs.build.outputs.artifact-name }}
