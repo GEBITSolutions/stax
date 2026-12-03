@@ -4,6 +4,10 @@ This guide takes you from an empty repository to a first deployment. You add one
 
 You need a repository initialized with `stax init`, as described in [Installation](installation.md). The examples use the global `stax` command; with a project-local installation, run `npm run stax -- <command>` instead.
 
+## Prerequisites
+
+Even though the example script does not use cloud resources, STAX checks your deployment settings and cloud sign-in before it runs. You need access to an Azure subscription or AWS account and permission to configure a GitHub Environment in your repository. Before starting, [configure cloud sign-in](first-stateful-deployment.md#configure-cloud-sign-in). You do not need to provision the state backend to run this script.
+
 ## What `stax init` gave you
 
 `stax init` created two files:
@@ -83,16 +87,9 @@ deployment:
 
 [Configuration](configuration.md) lists every field, its GitHub variable, and which fields AWS needs instead.
 
-## Prepare the GitHub Environment
+For AWS, replace the Azure `deployment` mapping with the [AWS example](first-stateful-deployment.md#aws-deployment-settings).
 
-Each deployment runs in a GitHub Environment, for example `dev`. Create it under **Settings → Environments** and add the sign-in details for your cloud:
-
-| Cloud | Variables | Secrets |
-| --- | --- | --- |
-| Azure | `ARM_CLIENT_ID`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` | `ARM_CLIENT_SECRET`, unless you sign in with OIDC (`OIDC_ENABLED=true`) |
-| AWS | | `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or `AWS_ROLE_ARN` with OIDC (`OIDC_ENABLED=true`) |
-
-Values you prefer not to commit, such as the subscription or account details, can live here as variables instead of in the config.
+## Validate your config
 
 Check the config locally before you push:
 
@@ -123,4 +120,6 @@ That is the whole loop: describe a stack, try it with a dry run, then deploy. A 
 ## Next steps
 
 - [Running a deployment](running-a-deployment.md) explains the Deploy form and how STAX orders and runs your stacks.
+- [Deploy two dependent stacks](deploy-two-dependent-stacks.md) extends this example with an output and a consumer.
+- [Set up your first stateful deployment](first-stateful-deployment.md) takes you from cloud sign-in to an infrastructure plan.
 - [Passing values between stacks](passing-values.md) shows how one stack uses what another one created.

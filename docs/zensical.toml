@@ -10,6 +10,8 @@ nav = [
   { "Start a new project" = [
     { "Installation" = "installation.md" },
     { "Your first config" = "your-first-config.md" },
+    { "Deploy two dependent stacks" = "deploy-two-dependent-stacks.md" },
+    { "Set up your first stateful deployment" = "first-stateful-deployment.md" },
     { "Running a deployment" = "running-a-deployment.md" },
   ] },
   { "Configuration" = [
