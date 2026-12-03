@@ -37,20 +37,22 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            .github/actions/download-artifact-cloud
-            .github/actions/download-artifact-ghes
+            .github/actions/artifact-cloud
+            .github/actions/artifact-ghes
 
       - name: Download CLI package
         if: ${{ github.server_url == 'https://github.com' }}
-        uses: ./.github/actions/download-artifact-cloud
+        uses: ./.github/actions/artifact-cloud
         with:
+          operation: download
           name: stax-cli
           path: ${{ github.workspace }}
 
       - name: Download CLI package (GHES)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: ./.github/actions/download-artifact-ghes
+        uses: ./.github/actions/artifact-ghes
         with:
+          operation: download
           name: stax-cli
           path: ${{ github.workspace }}
       - run: npm publish "./gebit-stax-cli-${{ inputs.version }}.tgz" --access public

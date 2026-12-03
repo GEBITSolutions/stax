@@ -510,15 +510,17 @@ jobs:
 
     - name: Download release assets
       if: ${{ github.server_url == 'https://github.com' && (inputs.assets-artifact != '') }}
-      uses: ./.stax-trusted-actions/.github/actions/download-artifact-cloud
+      uses: ./.stax-trusted-actions/.github/actions/artifact-cloud
       with:
+        operation: download
         name: ${{ inputs.assets-artifact }}
         path: ${{ runner.temp }}/release-assets
 
     - name: Download release assets (GHES)
       if: ${{ github.server_url != 'https://github.com' && (inputs.assets-artifact != '') }}
-      uses: ./.stax-trusted-actions/.github/actions/download-artifact-ghes
+      uses: ./.stax-trusted-actions/.github/actions/artifact-ghes
       with:
+        operation: download
         name: ${{ inputs.assets-artifact }}
         path: ${{ runner.temp }}/release-assets
 

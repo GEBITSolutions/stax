@@ -804,8 +804,9 @@ jobs:
 
     - name: Upload function zip artifact
       if: ${{ github.server_url == 'https://github.com' }}
-      uses: ./shared-code/.github/actions/upload-artifact-cloud
+      uses: ./shared-code/.github/actions/artifact-cloud
       with:
+        operation: upload
         name: ${{ fromJson(inputs.data)['name'] }}-${{ fromJson(inputs.data)['location'] || inputs.default-location }}
         path: function.zip
         include-hidden-files: true
@@ -814,8 +815,9 @@ jobs:
 
     - name: Upload function zip artifact (GHES)
       if: ${{ github.server_url != 'https://github.com' }}
-      uses: ./shared-code/.github/actions/upload-artifact-ghes
+      uses: ./shared-code/.github/actions/artifact-ghes
       with:
+        operation: upload
         name: ${{ fromJson(inputs.data)['name'] }}-${{ fromJson(inputs.data)['location'] || inputs.default-location }}
         path: function.zip
         include-hidden-files: true

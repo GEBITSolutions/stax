@@ -151,15 +151,17 @@ jobs:
 
       - name: Upload Pages artifact
         if: ${{ github.server_url == 'https://github.com' }}
-        uses: ./.github/actions/upload-pages-artifact-cloud
+        uses: ./.github/actions/artifact-cloud
         with:
+          operation: upload-pages
           name: ${{ steps.config.outputs.artifact-name }}
           path: ${{ steps.build.outputs.site-dir }}
 
       - name: Upload Pages artifact (GHES)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: ./.github/actions/upload-pages-artifact-ghes
+        uses: ./.github/actions/artifact-ghes
         with:
+          operation: upload-pages
           name: ${{ steps.config.outputs.artifact-name }}
           path: ${{ steps.build.outputs.site-dir }}
 
@@ -188,19 +190,21 @@ jobs:
           ref: ${{ inputs.actions-version || 'main' }}
           persist-credentials: false
           sparse-checkout: |
-            .github/actions/deploy-pages-cloud
-            .github/actions/deploy-pages-ghes
+            .github/actions/artifact-cloud
+            .github/actions/artifact-ghes
 
       - name: Deploy to GitHub Pages
         if: ${{ github.server_url == 'https://github.com' }}
-        uses: ./.github/actions/deploy-pages-cloud
+        uses: ./.github/actions/artifact-cloud
         id: deployment
         with:
-          artifact-name: ${{ needs.build.outputs.artifact-name }}
+          operation: deploy-pages
+          name: ${{ needs.build.outputs.artifact-name }}
 
       - name: Deploy to GitHub Pages (GHES)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: ./.github/actions/deploy-pages-ghes
+        uses: ./.github/actions/artifact-ghes
         id: deployment-ghes
         with:
-          artifact-name: ${{ needs.build.outputs.artifact-name }}
+          operation: deploy-pages
+          name: ${{ needs.build.outputs.artifact-name }}

@@ -312,16 +312,18 @@ runs:
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }} Source Code Tar
     if: ${{ github.server_url == 'https://github.com' && (inputs.generate-source-artifact == 'true' && inputs.destroy != 'true' && inputs.plan == 'true') }}
-    uses: ./.github/actions/upload-artifact-cloud
+    uses: ./.github/actions/artifact-cloud
     with:
+      operation: upload
       name: "terraform-source-code-${{inputs.solution}}${{steps.tf-folder.outputs.value}}-${{inputs.location}}"
       path: ${{steps.tf-folder.outputs.value}}.tar
       if-no-files-found: warn
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }} Source Code Tar (GHES)
     if: ${{ github.server_url != 'https://github.com' && (inputs.generate-source-artifact == 'true' && inputs.destroy != 'true' && inputs.plan == 'true') }}
-    uses: ./.github/actions/upload-artifact-ghes
+    uses: ./.github/actions/artifact-ghes
     with:
+      operation: upload
       name: "terraform-source-code-${{inputs.solution}}${{steps.tf-folder.outputs.value}}-${{inputs.location}}"
       path: ${{steps.tf-folder.outputs.value}}.tar
       if-no-files-found: warn
@@ -1042,16 +1044,18 @@ runs:
 
   - name: Upload Checkov Report
     if: ${{ github.server_url == 'https://github.com' && (always() && inputs.plan == 'true') }}
-    uses: ./.github/actions/upload-artifact-cloud
+    uses: ./.github/actions/artifact-cloud
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-checkov-report"
       path: "./checkov-report"
       if-no-files-found: ignore
 
   - name: Upload Checkov Report (GHES)
     if: ${{ github.server_url != 'https://github.com' && (always() && inputs.plan == 'true') }}
-    uses: ./.github/actions/upload-artifact-ghes
+    uses: ./.github/actions/artifact-ghes
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-checkov-report"
       path: "./checkov-report"
       if-no-files-found: ignore
@@ -1510,8 +1514,9 @@ runs:
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan
     if: ${{ github.server_url == 'https://github.com' && (inputs.plan == 'true' && inputs.upload-plan-artifact == 'true') }}
-    uses: ./.github/actions/upload-artifact-cloud
+    uses: ./.github/actions/artifact-cloud
     with:
+      operation: upload
       name: ${{ steps.artifact-names.outputs.plan-artifacts-name }}
       path: "${{ steps.artifact-names.outputs.plan-binary-path }}"
       if-no-files-found: error
@@ -1519,16 +1524,18 @@ runs:
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan (GHES)
     if: ${{ github.server_url != 'https://github.com' && (inputs.plan == 'true' && inputs.upload-plan-artifact == 'true') }}
-    uses: ./.github/actions/upload-artifact-ghes
+    uses: ./.github/actions/artifact-ghes
     with:
+      operation: upload
       name: ${{ steps.artifact-names.outputs.plan-artifacts-name }}
       path: "${{ steps.artifact-names.outputs.plan-binary-path }}"
       if-no-files-found: error
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan txt
     if: ${{ github.server_url == 'https://github.com' }}
-    uses: ./.github/actions/upload-artifact-cloud
+    uses: ./.github/actions/artifact-cloud
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-as-text"
       path: "./tf_plan_output.txt"
       if-no-files-found: ignore
@@ -1536,16 +1543,18 @@ runs:
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan txt (GHES)
     if: ${{ github.server_url != 'https://github.com' }}
-    uses: ./.github/actions/upload-artifact-ghes
+    uses: ./.github/actions/artifact-ghes
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-as-text"
       path: "./tf_plan_output.txt"
       if-no-files-found: ignore
 
   - name: Upload Terracost report
     if: ${{ github.server_url == 'https://github.com' && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
-    uses: ./.github/actions/upload-artifact-cloud
+    uses: ./.github/actions/artifact-cloud
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-infracost-report"
       path: "./infracost.json"
       if-no-files-found: ignore
@@ -1553,16 +1562,18 @@ runs:
 
   - name: Upload Terracost report (GHES)
     if: ${{ github.server_url != 'https://github.com' && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
-    uses: ./.github/actions/upload-artifact-ghes
+    uses: ./.github/actions/artifact-ghes
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-infracost-report"
       path: "./infracost.json"
       if-no-files-found: ignore
 
   - name: Upload Terracost markdown
     if: ${{ github.server_url == 'https://github.com' && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
-    uses: ./.github/actions/upload-artifact-cloud
+    uses: ./.github/actions/artifact-cloud
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-infracost-report-md"
       path: "./infracost.txt"
       if-no-files-found: ignore
@@ -1570,8 +1581,9 @@ runs:
 
   - name: Upload Terracost markdown (GHES)
     if: ${{ github.server_url != 'https://github.com' && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
-    uses: ./.github/actions/upload-artifact-ghes
+    uses: ./.github/actions/artifact-ghes
     with:
+      operation: upload
       name: "${{ steps.artifact-names.outputs.plan-artifacts-name }}-infracost-report-md"
       path: "./infracost.txt"
       if-no-files-found: ignore

@@ -1,0 +1,48 @@
+---
+name: STAX artifacts (GHES)
+description: Upload or download artifacts and publish GitHub Pages on GHES
+inputs:
+  operation:
+    description: 'Operation: upload, download, upload-pages, or deploy-pages'
+    required: true
+  name:
+    description: Artifact name
+    required: true
+  path:
+    description: Source or destination path (not used by deploy-pages)
+  if-no-files-found:
+    description: Behavior when no files are found for upload
+    default: 'warn'
+  include-hidden-files:
+    description: Include hidden files on upload
+    default: 'false'
+outputs:
+  page_url:
+    description: Deployed site URL
+    value: ${{ steps.deploy.outputs.page_url }}
+runs:
+  using: composite
+  # The workflow selects this local manifest before the runner resolves nested actions.
+  steps:
+    - if: inputs.operation == 'upload'
+      uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+        include-hidden-files: ${{ inputs.include-hidden-files }}
+    - if: inputs.operation == 'download'
+      uses: actions/download-artifact@a9bc5e6ef2cb54c177f32aa5726adaa15e7e2d59 # v3.1.0
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+    - if: inputs.operation == 'upload-pages'
+      uses: actions/upload-pages-artifact@a753861a5debcf57bf8b404356158c8e1e33150c # v2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+    - if: inputs.operation == 'deploy-pages'
+      uses: actions/deploy-pages@13b55b33dd8996121833dbc1db458c793a334630 # v3
+      id: deploy
+      with:
+        artifact_name: ${{ inputs.name }}
