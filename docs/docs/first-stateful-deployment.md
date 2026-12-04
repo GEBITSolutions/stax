@@ -1,6 +1,6 @@
 # Set up your first stateful deployment
 
-Use STAX to run an OpenTofu plan against remote state in Azure Blob Storage or AWS S3. The example uses a built-in OpenTofu resource, so you can verify backend access without planning any cloud resources. You need a repository initialized with `stax init`, and an Azure subscription or AWS account where you can provision or request a sandbox backend.
+Continue with the Shop API sandbox, or start with any repository initialized using `stax init`. Use STAX to run an OpenTofu plan against remote state in Azure Blob Storage or AWS S3. The example uses a built-in OpenTofu resource, so you can verify backend access without planning any cloud resources. You need a repository initialized with `stax init`, and an Azure subscription or AWS account where you can provision or request a sandbox backend.
 
 ## Configure cloud sign-in
 
@@ -13,7 +13,7 @@ Create a `dev` GitHub Environment under **Settings → Environments**. Use an id
 
 ## Provision the backend first
 
-The Deploy workflow expects the backend to exist before OpenTofu initializes. Ask your platform team for an existing sandbox backend, or use the [state workflow in Backends](backends.md#deploy-workflow). If you use that workflow, copy its example, set `<ref>` to the same STAX release you use for Deploy, and create a state-only config under `configs/state/` using the [example for your cloud](backends.md#state-configs). Run **Deploy: state backend** for `dev` with **Dry run** off to create it. The identity running that workflow needs permission to provision the backend; the identity running Deploy needs access to read state and acquire and release locks.
+OpenTofu needs its backend before it can plan: it reads state to find out what it already manages. This state is not the endpoint you published in [the previous guide](deploy-two-dependent-stacks.md). Other stacks read published outputs from an output store; OpenTofu reads infrastructure state from its backend. The Deploy workflow connects to a backend that already exists. Ask your platform team for an existing sandbox backend, or use the [state workflow in Backends](backends.md#deploy-workflow). If you use that workflow, copy its example, set `<ref>` to the same STAX release you use for Deploy, and create a state-only config under `configs/state/` using the [example for your cloud](backends.md#state-configs). Run **Deploy: state backend** for `dev` with **Dry run** off to create it. The identity running that workflow needs permission to provision the backend; the identity running Deploy needs access to read state and acquire and release locks.
 
 - **Azure:** Verify the resource group contains the storage account and the account contains the named blob container. An account-only config does not create the container. With OIDC, grant the deployment identity blob data access (for example, Storage Blob Data Contributor scoped to the container).
 - **AWS:** Verify the S3 bucket exists in the configured region. Grant the deployment identity access to the state path and its lock file. AWS S3 lock files are enabled by default; the identity needs permission to create and delete the lock file as well as read it.
@@ -26,7 +26,7 @@ In `configs/default.yaml`, use the `deployment` mapping for your cloud. Replace 
 
 ```yaml
 deployment:
-  project: hello-stax
+  project: shop-api
   customer_id: default
   stage: dev
   cloud: azure
@@ -43,12 +43,12 @@ deployment:
 
 ```yaml
 deployment:
-  project: hello-stax
+  project: shop-api
   customer_id: default
   stage: dev
   cloud: aws
   default_location: eu-central-1
-  state_bucket_name: example-hello-stax-tfstate
+  state_bucket_name: example-shop-api-tfstate
   state_region: eu-central-1
 ```
 
@@ -58,7 +58,7 @@ Save this as `infra/state-check/main.tf`:
 
 ```hcl
 resource "terraform_data" "state_check" {
-  input = "hello-stax"
+  input = "shop-api"
 }
 ```
 

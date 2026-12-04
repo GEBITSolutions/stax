@@ -1,6 +1,6 @@
 # Your first config
 
-This guide takes you from an empty repository to a first deployment. You add one small script stack, try it with a dry run, then deploy it for real. A script stack is the simplest stack type, so you can see how STAX works before you add infrastructure.
+This guide takes you from an empty repository to a first deployment. Start with a script that prints a greeting for a sample project called Shop API. It does not deploy an API. You’ll use the same project in the next two guides to connect stacks and plan infrastructure.
 
 You need a repository initialized with `stax init`, as described in [Installation](installation.md). The examples use the global `stax` command; with a project-local installation, run `npm run stax -- <command>` instead.
 
@@ -15,7 +15,7 @@ Even though the example script does not use cloud resources, STAX checks your de
 - `.github/workflows/deploy.yml`: the **Deploy** workflow you start from the GitHub Actions tab.
 - `configs/default.yaml`: your deploy config. It starts with an empty stack list and a commented `deployment` block that lists every value STAX needs.
 
-A deploy config describes two things: the **deployment** (which project, stage and cloud you deploy to) and the **stacks** (the parts you deploy, in which order, and with which values).
+A deploy config answers two questions. **What should STAX run?** The `stacks` list names the units of work and their inputs. **Where and for whom should it run?** The `deployment` mapping sets the context, such as the project, stage, and cloud.
 
 ## Add a stack
 
@@ -71,7 +71,7 @@ Before any stack runs, STAX checks the deployment values and your cloud sign-in 
 
 ```yaml
 deployment:
-  project: hello-stax
+  project: shop-api
   customer_id: default
   stage: dev
   cloud: azure
@@ -86,6 +86,8 @@ deployment:
 ```
 
 [Configuration](configuration.md) lists every field, its GitHub variable, and which fields AWS needs instead.
+
+Use `customer_id: default` for this example. This is a deployment value, not a GitHub access boundary; it can affect defaults such as the Azure state container name. See [configuration fields](configuration.md#supported-fields-and-github-variable-fallback) for the exact rules.
 
 For AWS, replace the Azure `deployment` mapping with the [AWS example](first-stateful-deployment.md#aws-deployment-settings).
 
@@ -106,6 +108,8 @@ Commit and push the config and the script. Then open **Actions → Deploy → Ru
 - **Environment**: `dev`
 - **Deploy config**: `default`
 - **Dry run**: on (the default)
+
+`stage: dev` and GitHub Environment `dev` share a name by convention in this guide. The stage is a deployment value the script prints; the GitHub Environment supplies variables, credentials, and protection rules.
 
 The run has two parts. **Setup CI/CD** reads your config, checks the deployment values and sign-in details, and works out the order of the stacks. **Deploy Levels** then runs the stacks. In the log of the Hello job you will see the greeting and "Dry run: nothing changed".
 
