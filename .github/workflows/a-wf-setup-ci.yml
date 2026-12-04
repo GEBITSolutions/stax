@@ -311,6 +311,8 @@ jobs:
         path: _shared_actions
         sparse-checkout: |
           .github/actions/gh-create-deploy-config
+          .github/actions/artifact-cloud
+          .github/actions/artifact-ghes
           .github/scripts
         clean: false
 
@@ -491,8 +493,18 @@ jobs:
         echo "ci-config=${ci_config}" >> "$GITHUB_OUTPUT"
 
     - name: Upload Layer Deployment Artifact
-      uses: actions/upload-artifact@v7
+      if: ${{ !endsWith(github.api_url, '/api/v3') }}
+      uses: ./_shared_actions/.github/actions/artifact-cloud
       with:
+        operation: upload
+        name: ${{ steps.prefix.outputs.value }}layer-deployment-json
+        path: ${{ steps.prefix.outputs.value }}layer_deployments.json
+
+    - name: Upload Layer Deployment Artifact (GHES)
+      if: ${{ endsWith(github.api_url, '/api/v3') }}
+      uses: ./_shared_actions/.github/actions/artifact-ghes
+      with:
+        operation: upload
         name: ${{ steps.prefix.outputs.value }}layer-deployment-json
         path: ${{ steps.prefix.outputs.value }}layer_deployments.json
 

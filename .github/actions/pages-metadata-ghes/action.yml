@@ -1,0 +1,12 @@
+---
+name: STAX Pages metadata (GHES)
+description: Read the GitHub Pages site URL on GitHub Enterprise Server
+outputs:
+  base_url:
+    description: GitHub Pages site base URL
+    value: ${{ steps.pages.outputs.base_url }}
+runs:
+  using: composite
+  steps:
+    - id: pages
+      uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0

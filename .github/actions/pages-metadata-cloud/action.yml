@@ -1,0 +1,12 @@
+---
+name: STAX Pages metadata (GitHub.com)
+description: Read the GitHub Pages site URL on GitHub.com
+outputs:
+  base_url:
+    description: GitHub Pages site base URL
+    value: ${{ steps.pages.outputs.base_url }}
+runs:
+  using: composite
+  steps:
+    - id: pages
+      uses: actions/configure-pages@v6
