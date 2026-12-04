@@ -76,3 +76,5 @@ stacks:
 Run `stax validate config` (or `npm run stax -- validate config` for a project-local install), then commit and push. Run **Actions → Deploy** with environment `dev`, config `default`, and **Dry run** on.
 
 In the **State check** job, verify that backend initialization succeeds and the plan shows `1 to add, 0 to change, 0 to destroy` on a fresh state path. The dry run does not apply the plan. If initialization fails, check the account and container or bucket and region first, then verify the runner identity can access the backend and its lock. See [Backends](backends.md) for backend options and [Running a deployment](running-a-deployment.md) for reading the run summary.
+
+Next, [run the same stack in a second environment](second-environment.md) and verify that it uses separate state.

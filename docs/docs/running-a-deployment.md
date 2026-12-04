@@ -100,3 +100,5 @@ Every stack runs as its own job in the chosen GitHub Environment. Protection rul
 - The **run summary** shows the stacks of this run, their layers and how they depend on each other, together with the config file and the commit it was read from.
 - Each stack appears as its own job, named after the stack's `name`. Open it to see the plan, the script output or the error.
 - Failed setup steps name the missing value, variable or secret. Add it to the config or the environment and run again.
+
+If a run doesn’t go as expected, [start with the symptom you see](diagnose-a-deployment.md).
