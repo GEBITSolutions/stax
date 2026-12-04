@@ -121,12 +121,12 @@ jobs:
 
       - name: Read Pages metadata
         id: pages
-        if: steps.config.outputs.publish == 'true' && github.server_url == 'https://github.com'
+        if: steps.config.outputs.publish == 'true' && !endsWith(github.api_url, '/api/v3')
         uses: ./.github/actions/pages-metadata-cloud
 
       - name: Read Pages metadata (GHES)
         id: pages-ghes
-        if: steps.config.outputs.publish == 'true' && github.server_url != 'https://github.com'
+        if: steps.config.outputs.publish == 'true' && endsWith(github.api_url, '/api/v3')
         uses: ./.github/actions/pages-metadata-ghes
 
       - name: Resolve canonical URL
@@ -155,7 +155,7 @@ jobs:
           publish-version: ${{ steps.config.outputs.docs-version != '' && steps.config.outputs.publish == 'true' }}
 
       - name: Upload Pages artifact
-        if: ${{ github.server_url == 'https://github.com' }}
+        if: ${{ !endsWith(github.api_url, '/api/v3') }}
         uses: ./.github/actions/artifact-cloud
         with:
           operation: upload-pages
@@ -163,7 +163,7 @@ jobs:
           path: ${{ steps.build.outputs.site-dir }}
 
       - name: Upload Pages artifact (GHES)
-        if: ${{ github.server_url != 'https://github.com' }}
+        if: ${{ endsWith(github.api_url, '/api/v3') }}
         uses: ./.github/actions/artifact-ghes
         with:
           operation: upload-pages
@@ -199,7 +199,7 @@ jobs:
             .github/actions/artifact-ghes
 
       - name: Deploy to GitHub Pages
-        if: ${{ github.server_url == 'https://github.com' }}
+        if: ${{ !endsWith(github.api_url, '/api/v3') }}
         uses: ./.github/actions/artifact-cloud
         id: deployment
         with:
@@ -207,7 +207,7 @@ jobs:
           name: ${{ needs.build.outputs.artifact-name }}
 
       - name: Deploy to GitHub Pages (GHES)
-        if: ${{ github.server_url != 'https://github.com' }}
+        if: ${{ endsWith(github.api_url, '/api/v3') }}
         uses: ./.github/actions/artifact-ghes
         id: deployment-ghes
         with:

@@ -803,7 +803,7 @@ jobs:
         mv function.zip ../../
 
     - name: Upload function zip artifact
-      if: ${{ github.server_url == 'https://github.com' }}
+      if: ${{ !endsWith(github.api_url, '/api/v3') }}
       uses: ./shared-code/.github/actions/artifact-cloud
       with:
         operation: upload
@@ -814,7 +814,7 @@ jobs:
         overwrite: true
 
     - name: Upload function zip artifact (GHES)
-      if: ${{ github.server_url != 'https://github.com' }}
+      if: ${{ endsWith(github.api_url, '/api/v3') }}
       uses: ./shared-code/.github/actions/artifact-ghes
       with:
         operation: upload

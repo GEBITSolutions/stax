@@ -493,7 +493,7 @@ jobs:
         echo "ci-config=${ci_config}" >> "$GITHUB_OUTPUT"
 
     - name: Upload Layer Deployment Artifact
-      if: ${{ github.server_url == 'https://github.com' }}
+      if: ${{ !endsWith(github.api_url, '/api/v3') }}
       uses: ./_shared_actions/.github/actions/artifact-cloud
       with:
         operation: upload
@@ -501,7 +501,7 @@ jobs:
         path: ${{ steps.prefix.outputs.value }}layer_deployments.json
 
     - name: Upload Layer Deployment Artifact (GHES)
-      if: ${{ github.server_url != 'https://github.com' }}
+      if: ${{ endsWith(github.api_url, '/api/v3') }}
       uses: ./_shared_actions/.github/actions/artifact-ghes
       with:
         operation: upload
