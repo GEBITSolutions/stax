@@ -1,8 +1,12 @@
 # Your first config
 
-This guide takes you from an empty repository to a first deployment. You add one small script stack, try it with a dry run, then deploy it for real. A script stack is the simplest stack type, so you can see how STAX works before you add infrastructure.
+This guide takes you from an empty repository to a first deployment. Start with a script that prints a greeting for a sample project called Shop API. It does not deploy an API. You’ll use the same project in the next two guides to connect stacks and plan infrastructure.
 
 You need a repository initialized with `stax init`, as described in [Installation](installation.md). The examples use the global `stax` command; with a project-local installation, run `npm run stax -- <command>` instead.
+
+## Prerequisites
+
+Even though the example script does not use cloud resources, STAX checks your deployment settings and cloud sign-in before it runs. You need access to an Azure subscription or AWS account and permission to configure a GitHub Environment in your repository. Before starting, [configure cloud sign-in](first-stateful-deployment.md#configure-cloud-sign-in). You do not need to provision the state backend to run this script.
 
 ## What `stax init` gave you
 
@@ -11,7 +15,7 @@ You need a repository initialized with `stax init`, as described in [Installatio
 - `.github/workflows/deploy.yml`: the **Deploy** workflow you start from the GitHub Actions tab.
 - `configs/default.yaml`: your deploy config. It starts with an empty stack list and a commented `deployment` block that lists every value STAX needs.
 
-A deploy config describes two things: the **deployment** (which project, stage and cloud you deploy to) and the **stacks** (the parts you deploy, in which order, and with which values).
+A deploy config answers two questions. **What should STAX run?** The `stacks` list names the units of work and their inputs. **Where and for whom should it run?** The `deployment` mapping sets the context, such as the project, stage, and cloud.
 
 ## Add a stack
 
@@ -67,7 +71,7 @@ Before any stack runs, STAX checks the deployment values and your cloud sign-in 
 
 ```yaml
 deployment:
-  project: hello-stax
+  project: shop-api
   customer_id: default
   stage: dev
   cloud: azure
@@ -83,16 +87,11 @@ deployment:
 
 [Configuration](configuration.md) lists every field, its GitHub variable, and which fields AWS needs instead.
 
-## Prepare the GitHub Environment
+Use `customer_id: default` for this example. This is a deployment value, not a GitHub access boundary; it can affect defaults such as the Azure state container name. See [configuration fields](configuration.md#supported-fields-and-github-variable-fallback) for the exact rules.
 
-Each deployment runs in a GitHub Environment, for example `dev`. Create it under **Settings → Environments** and add the sign-in details for your cloud:
+For AWS, replace the Azure `deployment` mapping with the [AWS example](first-stateful-deployment.md#aws-deployment-settings).
 
-| Cloud | Variables | Secrets |
-| --- | --- | --- |
-| Azure | `ARM_CLIENT_ID`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` | `ARM_CLIENT_SECRET`, unless you sign in with OIDC (`OIDC_ENABLED=true`) |
-| AWS | | `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or `AWS_ROLE_ARN` with OIDC (`OIDC_ENABLED=true`) |
-
-Values you prefer not to commit, such as the subscription or account details, can live here as variables instead of in the config.
+## Validate your config
 
 Check the config locally before you push:
 
@@ -110,6 +109,8 @@ Commit and push the config and the script. Then open **Actions → Deploy → Ru
 - **Deploy config**: `default`
 - **Dry run**: on (the default)
 
+`stage: dev` and GitHub Environment `dev` share a name by convention in this guide. The stage is a deployment value the script prints; the GitHub Environment supplies variables, credentials, and protection rules.
+
 The run has two parts. **Setup CI/CD** reads your config, checks the deployment values and sign-in details, and works out the order of the stacks. **Deploy Levels** then runs the stacks. In the log of the Hello job you will see the greeting and "Dry run: nothing changed".
 
 If setup fails, its message names the missing value or variable. Add it to the config or the GitHub Environment and run again.
@@ -123,4 +124,6 @@ That is the whole loop: describe a stack, try it with a dry run, then deploy. A 
 ## Next steps
 
 - [Running a deployment](running-a-deployment.md) explains the Deploy form and how STAX orders and runs your stacks.
+- [Deploy two dependent stacks](deploy-two-dependent-stacks.md) extends this example with an output and a consumer.
+- [Set up your first stateful deployment](first-stateful-deployment.md) takes you from cloud sign-in to an infrastructure plan.
 - [Passing values between stacks](passing-values.md) shows how one stack uses what another one created.

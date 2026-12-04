@@ -1,5 +1,7 @@
 # Configuration
 
+Which settings will STAX use for a run? First select the deploy config in Actions. STAX then resolves values from the config and, where supported, from GitHub variables. Selecting a GitHub Environment gives the run its environment settings; it does not by itself set `deployment.stage`. For a worked example, see [Your first config](your-first-config.md).
+
 ## Deployment context
 
 Put deployment values under the top-level `deployment` mapping in `configs/<name>.yaml`, or set them as GitHub variables. The setup workflow reads this mapping to build the deployment environment. `stax init` lists every required value, each next to its GitHub variable, in one commented `deployment` block of `configs/default.yaml`. `stax init --project shop` additionally writes `deployment.project: shop` live.
