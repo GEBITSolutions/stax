@@ -6,13 +6,18 @@ nav = [
   { "Welcome, STAX!" = [
     { "Welcome, STAX!" = "index.md" },
     { "Why STAX?" = "why-stax.md" },
+    { "How a STAX run fits together" = "how-a-run-fits-together.md" },
   ] },
   { "Start a new project" = [
     { "Installation" = "installation.md" },
     { "Your first config" = "your-first-config.md" },
     { "Deploy two dependent stacks" = "deploy-two-dependent-stacks.md" },
     { "Set up your first stateful deployment" = "first-stateful-deployment.md" },
+    { "Deploy to a second environment" = "second-environment.md" },
+  ] },
+  { "Operate a deployment" = [
     { "Running a deployment" = "running-a-deployment.md" },
+    { "Diagnose a deployment" = "diagnose-a-deployment.md" },
   ] },
   { "Configuration" = [
     { "Overview" = "configuration.md" },
