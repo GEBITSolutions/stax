@@ -1,3 +1,16 @@
+## Release 1.16.4
+
+Merged PRs: 88, 89, 90
+
+### Changes
+
+- Fix artifact uploads and release asset downloads on GitHub Enterprise Server. ([#88](https://github.com/GEBITSolutions/stax/pull/88))
+- Fix GitHub Pages publishing and site URL detection on GitHub Enterprise Server. ([#88](https://github.com/GEBITSolutions/stax/pull/88))
+- Add tutorials for dependent script stacks and Azure or AWS-backed OpenTofu plans. ([#89](https://github.com/GEBITSolutions/stax/pull/89))
+- Clarify first-run cloud prerequisites, deployment settings, and GitHub Environment configuration. ([#89](https://github.com/GEBITSolutions/stax/pull/89))
+- Fix the homepage link to deployment ordering documentation. ([#89](https://github.com/GEBITSolutions/stax/pull/89))
+- Add guides for second-environment deployments, deployment troubleshooting, and understanding STAX runs. ([#90](https://github.com/GEBITSolutions/stax/pull/90))
+
 ## Release 1.16.3
 
 Merged PRs: 84
