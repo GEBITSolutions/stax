@@ -802,14 +802,26 @@ jobs:
         zip -r function.zip ./
         mv function.zip ../../
 
-    - uses: actions/upload-artifact@v7
-      name: Upload function zip artifact
+    - name: Upload function zip artifact
+      if: ${{ !endsWith(github.api_url, '/api/v3') }}
+      uses: ./shared-code/.github/actions/artifact-cloud
       with:
+        operation: upload
         name: ${{ fromJson(inputs.data)['name'] }}-${{ fromJson(inputs.data)['location'] || inputs.default-location }}
         path: function.zip
         include-hidden-files: true
         if-no-files-found: warn
         overwrite: true
+
+    - name: Upload function zip artifact (GHES)
+      if: ${{ endsWith(github.api_url, '/api/v3') }}
+      uses: ./shared-code/.github/actions/artifact-ghes
+      with:
+        operation: upload
+        name: ${{ fromJson(inputs.data)['name'] }}-${{ fromJson(inputs.data)['location'] || inputs.default-location }}
+        path: function.zip
+        include-hidden-files: true
+        if-no-files-found: warn
 
     - id: az-login
       name: az-login-get-publishing-credentials
