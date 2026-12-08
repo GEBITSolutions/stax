@@ -1,3 +1,15 @@
+## Release 1.16.5
+
+Merged PRs: 92
+
+### 💥 Breaking Changes
+
+- Non-Azure deployments without a configured DNS zone use the environment name instead of an empty value. Set `dns_zone_name` explicitly if a different zone is required. ([#92](https://github.com/GEBITSolutions/stax/pull/92))
+
+### Changes
+
+- Fix `dns_zone_name` to default to the environment name on every cloud. ([#92](https://github.com/GEBITSolutions/stax/pull/92))
+
 ## Release 1.16.4
 
 Merged PRs: 88, 89, 90
