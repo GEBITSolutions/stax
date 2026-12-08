@@ -29,6 +29,13 @@ on:
         required: false
         type: string
         default: ""
+      release-sha:
+        description: >-
+          Commit being released; empty for the commit that triggered the workflow. The release fails if the
+          default branch has moved past it, so the tag never includes commits that earlier phases did not see.
+        required: false
+        type: string
+        default: ""
       actions-repository:
         description: "Repository that provides the STAX release-notes script."
         required: false
@@ -77,6 +84,16 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+    - name: Check that the default branch is at the release commit
+      env:
+        RELEASE_SHA: ${{ inputs.release-sha || github.sha }}
+      run: |
+        head=$(git rev-parse HEAD)
+        if [[ "$head" != "$(git rev-parse --verify --quiet "${RELEASE_SHA}^{commit}")" ]]; then
+          echo "::error::${DEFAULT_BRANCH} is at ${head}, not at the release commit ${RELEASE_SHA}. Release the newer commit instead."
+          exit 1
+        fi
 
         # Work-arround because github actions are just stupid and do not support dynamic workflow and actions version
     - name: Fix Actions and Workflow Versions
@@ -210,7 +227,7 @@ jobs:
             repo: context.repo.repo,
             ref: `heads/${branch}`,
             sha: commit.sha,
-            force: true
+            force: false
           });
 
           console.log("Updated versions and pushed commit:", commit.sha);
@@ -307,7 +324,7 @@ jobs:
             repo: context.repo.repo,
             ref: `heads/${branch}`,
             sha: commit.sha,
-            force: true
+            force: false
           });
           console.log('Pinned shared workflow refs and pushed commit:', commit.sha);
     - name: Save Tag to File
@@ -481,7 +498,7 @@ jobs:
             repo: context.repo.repo,
             ref: `heads/${branch}`,
             sha: commit.sha,
-            force: true
+            force: false
           });
 
           console.log("Created commit:", commit.sha);
