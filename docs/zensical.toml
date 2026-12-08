@@ -31,7 +31,6 @@ nav = [
   ] },
   { "Releases" = [
     { "Release notes" = "release-notes.md" },
-    { "Container images" = "release-images.md" },
   ] },
 ]
 
