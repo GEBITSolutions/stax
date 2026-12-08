@@ -162,11 +162,12 @@ export function resolveDeploymentContext({ documents, variables = {}, skipCloudV
   result.CLOUD = cloud;
   // Optional: most deployments target a public cloud, so an unset flag means true.
   if (!result.PUBLIC_CLOUD_FLAG) result.PUBLIC_CLOUD_FLAG = 'true';
+  // The DNS zone defaults to the environment name on every cloud.
+  if (profile === 'deploy' && !skipCloudValidation && !result.DNS_ZONE_NAME && environment) result.DNS_ZONE_NAME = environment;
   // Azure deployments derive these from values already known, so most setups need not repeat them.
   // State configs describe the backend explicitly and keep requiring their own coordinates.
   if (profile === 'deploy' && cloud === 'azure' && !skipCloudValidation) {
     if (!result.STATE_CONTAINER_NAME && result.CUSTOMER_ID) result.STATE_CONTAINER_NAME = `${result.CUSTOMER_ID}-tfstate`;
-    if (!result.DNS_ZONE_NAME && environment) result.DNS_ZONE_NAME = environment;
     if (!result.STATE_RESOURCE_GROUP_NAME && result.RESOURCE_GROUP_NAME) result.STATE_RESOURCE_GROUP_NAME = result.RESOURCE_GROUP_NAME;
   }
   let required;

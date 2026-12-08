@@ -152,6 +152,14 @@ test('derives Azure state container, DNS zone and state resource group when unse
   assert.throws(() => resolveDeploymentContext({ profile: 'state', environment: 'dev.example.org', documents: [{ sourceFile: 's.yaml', deployment: { cloud: 'azure', default_location: 'northeurope', state_storage_account_name: 'stacme' } }] }), /deployment\.state_resource_group_name/);
 });
 
+test('derives the DNS zone from the environment name on AWS and keeps explicit values', () => {
+  const aws = { project: 'api', customer_id: 'acme', stage: 'prod', cloud: 'AWS', default_location: 'eu-west-1', public_cloud_flag: 'false', state_bucket_name: 'state-bucket', state_region: 'eu-west-1' };
+  assert.equal(resolve(aws, { environment: 'rp.example.org' }).DNS_ZONE_NAME, 'rp.example.org');
+  assert.equal(resolve({ ...aws, dns_zone_name: 'zone.org' }, { environment: 'rp.example.org' }).DNS_ZONE_NAME, 'zone.org');
+  assert.equal(resolve(aws, { environment: 'rp.example.org', variables: { DNS_ZONE_NAME: 'var.org' } }).DNS_ZONE_NAME, 'var.org');
+  assert.equal(resolve(aws).DNS_ZONE_NAME, '');
+});
+
 test('requires only the selected cloud state fields for non-Pages deployments', () => {
   const aws = { project: 'api', customer_id: 'acme', stage: 'prod', cloud: 'AWS', default_location: 'eu-west-1', public_cloud_flag: 'false', state_bucket_name: 'state-bucket', state_region: 'eu-west-1' };
   assert.equal(resolve(aws).CLOUD, 'aws');
