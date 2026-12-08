@@ -11,12 +11,6 @@ on:
         description: "Version of the pre-release to publish."
         required: true
         type: string
-    outputs:
-      superseded-pre-releases:
-        description: >-
-          Comma-separated versions of the older pre-releases that this release replaces; their releases and release
-          branches are deleted. Callers clean up their own artifacts of these versions with it.
-        value: ${{ jobs.get-pre-release.outputs.result }}
 
 permissions:
   contents: read
