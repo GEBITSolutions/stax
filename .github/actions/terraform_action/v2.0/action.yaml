@@ -710,6 +710,11 @@ runs:
       ACTION_AWS_SKIP_STS_CHECK: ${{ inputs.aws-skip-sts-check }}
       ACTION_STATE_USE_LOCKFILE: ${{ inputs.backend-state-use-lockfile }}
       ACTION_STATE_USE_PATH_STYLE: ${{ inputs.backend-state-use-path-style }}
+      # Registry/GitHub 5xx on provider downloads; caller env does not reach called workflows.
+      # DISCOVERY_RETRY covers registry client fetches (versions, SHA256SUMS); DOWNLOAD_RETRY only the package zip.
+      TF_PROVIDER_DOWNLOAD_RETRY: "8"
+      TF_REGISTRY_DISCOVERY_RETRY: "8"
+      TF_REGISTRY_CLIENT_TIMEOUT: "30"
     run: |2
 
       if [[ "$ACTION_DEBUG" == 'true' ]]; then
