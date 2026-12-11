@@ -19,7 +19,7 @@ stacks:
       - global.pipeline.var.stage                                 # named after its last part: stage
 ```
 
-The input name is what the stack sees: a Terraform or OpenTofu variable, or a shell variable in a script stack. When an entry is only a reference, without a name, the input takes the name of the reference's last part.
+The input name is what the stack sees: a Terraform or OpenTofu variable, or a variable that a script stack defines by evaluating its first argument (see [Script stacks](#script-stacks)). In a script, hyphens in an input name become underscores. When an entry is only a reference, without a name, the input takes the name of the reference's last part.
 
 ### Where values can come from
 
@@ -31,6 +31,7 @@ The input name is what the stack sees: a Terraform or OpenTofu variable, or a sh
 | `stack.<id>.secret.<name>` | An output of another stack that was stored as a secret. |
 | `gh.var.<NAME>` | A variable of the GitHub Environment. |
 | `gh.secret.<NAME>` | A secret of the GitHub Environment. |
+| `secret_backend.secret.<key>` | A secret from the configured secret store, either the GitHub Environment or Azure Key Vault. See [Secrets and credentials](configuration.md#secrets-and-credentials). |
 
 Anything that is not a reference is passed on as written.
 
@@ -77,10 +78,13 @@ To publish an output that no stack in the config reads yet, for example for a se
 
 ### Script stacks
 
+STAX passes a script its inputs as `export name=value` lines in the first argument. The same argument carries `stack_id`, the id of the stack. STAX sets `DRY_RUN` as an environment variable. The script has to evaluate the argument before it can use the inputs or `stack_id`.
+
 A script publishes values by writing two lines to `$GITHUB_OUTPUT`: `output_vars` and `output_secrets`, each a JSON object. Each name starts with the stack id in capital letters, hyphens replaced by underscores, followed by two underscores:
 
 ```bash
 # Publishes "endpoint" for the stack with id "api".
+eval "${1:-}"   # defines stack_id and the stack's inputs
 prefix="$(tr '[:lower:]-' '[:upper:]_' <<<"${stack_id}")__"
 {
   echo "output_vars=$(jq -nc --arg key "${prefix}ENDPOINT" --arg value "https://api.example.com" '{($key): $value}')"
