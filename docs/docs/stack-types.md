@@ -11,6 +11,11 @@ Checked boxes indicate support. Unchecked boxes indicate planned support, not av
 - [x] **Bicep** (`bicep`): provision Azure infrastructure.
 - [ ] **CDK**: planned, not supported yet.
 
+Terraform and OpenTofu stacks with `helm_release` resources can pull charts from a private OCI registry. Set the GitHub
+variable `HELM_REGISTRY` to the registry base (for example `oci://myacr.azurecr.io/charts`); before plan and apply the
+runner logs in to its host with the deployment's cloud credentials: ACR on `azure`, ECR on `aws`. The Helm provider
+reads that login from the default Helm registry config, so do not set `HELM_REGISTRY_CONFIG`.
+
 ## Docker and image builds
 
 - [x] **Docker** (`docker-build-push`): build container images and push them to a registry.
