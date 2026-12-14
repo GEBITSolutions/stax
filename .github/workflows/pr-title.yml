@@ -1,0 +1,35 @@
+name: PR title
+
+# Squash merges use the PR title as the commit subject, and the release version
+# is derived from that subject. A title that is not a conventional commit makes
+# the release skip feat/fix changes.
+
+on:
+  pull_request:
+    branches:
+    - main
+    types:
+    - opened
+    - edited
+    - reopened
+    - synchronize
+
+permissions: {}
+
+jobs:
+  check:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check PR title
+      shell: bash
+      env:
+        TITLE: ${{ github.event.pull_request.title }}
+      run: |
+        pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/,-]+\))?!?: .+'
+        if [[ "$TITLE" =~ $pattern ]] || [[ "$TITLE" =~ ^Revert\  ]]; then
+          echo "PR title OK: $TITLE"
+        else
+          echo "::error::PR title is not a conventional commit subject (for example 'feat(helm): add helm stack type'): $TITLE"
+          exit 1
+        fi
