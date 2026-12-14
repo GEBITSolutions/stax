@@ -1,7 +1,7 @@
 ---
 # Cross-org entry only: callers from other orgs must map secrets by name into
 # this workflow_call.secrets list (inherit does not cross orgs). All internal
-# same-repo hops (levels → stack → packer/terraform/script/sites) use
+# same-repo hops (levels → stack → packer/terraform/script/sites/helm) use
 # secrets: inherit so Environment-scoped values reach leaf jobs that set
 # environment:. Optional HCLOUD_TOKEN is declared so gh.secret.hcloud_token
 # resolves via toJson(secrets) once forwarded in.

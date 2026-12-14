@@ -633,6 +633,11 @@ stacks:
     expect(aws.filter((finding) => finding.severity === "error")).toEqual([]);
   });
 
+  it("validates the Helm example", () => {
+    const file = join(import.meta.dirname, "../../examples/helm/arc.yaml");
+    expect(validateConfigText(readFileSync(file, "utf8"))).toEqual([]);
+  });
+
   it("validates the Ansible example", () => {
     const file = join(import.meta.dirname, "../../examples/ansible/k3s-arc.yaml");
     expect(validateConfigText(readFileSync(file, "utf8"))).toEqual([]);

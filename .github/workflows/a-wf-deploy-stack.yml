@@ -131,6 +131,18 @@ jobs:
       actions-version: ${{ inputs.actions-version }}
     secrets: inherit
 
+  helm:
+    if: fromJson(inputs.data)['type'] == 'helm'
+    name: "Helm: ${{ fromJson(inputs.data)['name'] || fromJson(inputs.data)['id'] }}"
+    uses: ./.github/workflows/a-wf-deploy-stack-helm.yml
+    with:
+      data: ${{ inputs.data }}
+      env: ${{ inputs.env }}
+      external-repos: ${{ inputs.external-repos }}
+      actions-repository: ${{ inputs.actions-repository }}
+      actions-version: ${{ inputs.actions-version }}
+    secrets: inherit
+
   ansible:
     if: fromJson(inputs.data)['type'] == 'ansible'
     name: "Ansible: ${{ fromJson(inputs.data)['name'] || fromJson(inputs.data)['id'] }}"
