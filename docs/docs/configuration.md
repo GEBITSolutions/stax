@@ -1,5 +1,7 @@
 # Configuration
 
+Which settings will STAX use for a run? First select the deploy config in Actions. STAX then resolves values from the config and, where supported, from GitHub variables. Selecting a GitHub Environment gives the run its environment settings; it does not by itself set `deployment.stage`. For a worked example, see [Your first config](your-first-config.md).
+
 ## Deployment context
 
 Put deployment values under the top-level `deployment` mapping in `configs/<name>.yaml`, or set them as GitHub variables. The setup workflow reads this mapping to build the deployment environment. `stax init` lists every required value, each next to its GitHub variable, in one commented `deployment` block of `configs/default.yaml`. `stax init --project shop` additionally writes `deployment.project: shop` live.
@@ -48,13 +50,13 @@ Precedence per field is selected YAML → GitHub variable. An empty string or `n
 | `stage` | `STAGE` | Required |
 | `cloud` | `CLOUD` | Required; `azure` or `aws` |
 | `default_location` | `DEFAULT_LOCATION` | Required |
-| `public_cloud_flag` | `PUBLIC_CLOUD_FLAG` | Required; boolean `true`/`false` or their string forms |
+| `public_cloud_flag` | `PUBLIC_CLOUD_FLAG` | Optional, defaults to `true`; boolean `true`/`false` or their string forms |
 | `resource_group_name` | `RESOURCE_GROUP_NAME` | Required for Azure |
-| `dns_zone_name` | `DNS_ZONE_NAME` | Required for Azure |
+| `dns_zone_name` | `DNS_ZONE_NAME` | Required for Azure; defaults to the GitHub Environment name on every cloud |
 | `dns_zone_resource_group_name` | `DNS_ZONE_RESOURCE_GROUP_NAME` | Required for Azure |
 | `state_storage_account_name` | `STATE_STORAGE_ACCOUNT_NAME` | Required for Azure |
-| `state_container_name` | `STATE_CONTAINER_NAME` | Required for Azure |
-| `state_resource_group_name` | `STATE_RESOURCE_GROUP_NAME` | Required for Azure |
+| `state_container_name` | `STATE_CONTAINER_NAME` | Azure; defaults to `<customer_id>-tfstate` |
+| `state_resource_group_name` | `STATE_RESOURCE_GROUP_NAME` | Azure; defaults to `resource_group_name` |
 | `state_bucket_name` | `STATE_BUCKET_NAME` | Required for AWS |
 | `state_region` | `STATE_REGION` | Required for AWS |
 | `aws_endpoint_url` | `AWS_ENDPOINT_URL` | Optional, AWS only; base endpoint for every AWS service |
@@ -73,5 +75,3 @@ These requirements apply to stack deployments. A state config, resolved with `co
 ## Stack conditions
 
 A stack's `if` string is evaluated whether or not a stack filter is supplied. For example, `if: "'{stage}' === 'prod'"` selects the stack only for the production stage. A false condition excludes the stack; if every selected stack is excluded, the deployment plan is empty.
-
-Previously, unfiltered deployments ignored these conditions. Review existing conditions before upgrading: stacks that previously ran despite a false condition will now be skipped.

@@ -17,6 +17,7 @@ const SETUP_CI_SECRETS = [
 
 /** Optional secrets a-wf-deploy-levels.yml accepts and forwards to stack workflows. */
 const DEPLOY_LEVELS_SECRETS = [
+  "ANSIBLE_SSH_PRIVATE_KEY",
   "ARM_CLIENT_ID",
   "ARM_CLIENT_SECRET",
   "ARM_SUBSCRIPTION_ID",
@@ -93,14 +94,22 @@ const REQUIRED_DEPLOYMENT_VALUES: Record<string, Record<string, string>> = {
     stage: "dev",
     cloud: "azure",
     default_location: "northeurope",
+  },
+  "optional, defaults to true": {
     public_cloud_flag: "true",
   },
   "required for azure": {
     resource_group_name: "my-resource-group",
-    dns_zone_name: "example.com",
     dns_zone_resource_group_name: "my-dns-resource-group",
     state_storage_account_name: "mystatestorage",
+  },
+  "optional for azure, defaults to the GitHub Environment name": {
+    dns_zone_name: "example.com",
+  },
+  "optional for azure, defaults to <customer_id>-tfstate": {
     state_container_name: "tfstate",
+  },
+  "optional for azure, defaults to resource_group_name": {
     state_resource_group_name: "my-state-resource-group",
   },
   "required for aws": {

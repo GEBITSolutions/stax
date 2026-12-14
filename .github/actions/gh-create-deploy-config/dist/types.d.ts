@@ -2,6 +2,9 @@ export interface IInput {
     [key: string]: string | string[] | boolean | boolean[] | number | number[] | IInput[] | IInput;
 }
 export type InputType = string | string[] | boolean | boolean[] | number | number[] | IInput[] | IInput;
+export type SecretBackend = 'keyvault' | 'gh';
+export type CredentialName = 'AWS_ACCESS_KEY_ID' | 'AWS_SECRET_ACCESS_KEY' | 'AWS_SESSION_TOKEN' | 'HCLOUD_TOKEN' | 'INFRACOST_API_KEY' | 'CI_GITHUB_PAT' | 'CI_GITHUB_TOKEN_TERRAFORM' | 'TF_PROVIDER_GH_OWNER';
+export type CredentialMappings = Partial<Record<CredentialName, string>>;
 export interface ITerraformConfig {
     id: string;
     name?: string;
@@ -9,6 +12,8 @@ export interface ITerraformConfig {
     globals?: Record<string, InputType>;
     config_globals?: Record<string, InputType>;
     type?: string;
+    secret_backend?: SecretBackend;
+    credentials?: CredentialMappings;
     if?: string;
     input?: InputType[];
     'tf-vars'?: Record<string, string>;
@@ -41,9 +46,22 @@ export interface ITerraformConfig {
         snapshot_name?: string;
         snapshot_labels?: Record<string, string>;
         keep_last?: number;
+        token?: string;
     };
     aws?: {
         regions?: string[];
+    };
+    scan?: {
+        trivy?: {
+            severity?: string;
+            scanners?: Array<'vuln' | 'misconfig' | 'secret' | 'license'>;
+        };
+        lynis?: {
+            min_hardening_index?: number;
+        };
+        goss?: {
+            spec: string;
+        };
     };
     image_resource_group_name?: string;
     gallery_name?: string;
@@ -51,6 +69,8 @@ export interface ITerraformConfig {
     image_version?: string;
     target_regions?: string[];
     destroy?: boolean | string;
+    ansible_inventory?: string;
+    ansible_playbook?: string;
 }
 export interface IExternalRepoEntry {
     repoURL: string;
@@ -62,6 +82,10 @@ export type IExternalRepos = Record<string, IExternalRepoEntry[]>;
 export interface IDeployConfigDocument {
     stacks: ITerraformConfig[];
     externalRepos?: IExternalRepos;
+    deployment?: {
+        secret_backend?: SecretBackend;
+        credentials?: CredentialMappings;
+    };
     sourceFile?: string;
 }
 export interface ITerraformLayerConfig extends ITerraformConfig {

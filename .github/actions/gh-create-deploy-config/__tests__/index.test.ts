@@ -101,18 +101,18 @@ describe('index.ts', () => {
     await run()
 
     expect(generate_stackfilter).toHaveBeenCalledWith(
-      [{ id: 'stack-1' }],
+      [{ id: 'stack-1', secret_backend: 'gh' }],
       'stack-1',
       {}
     )
     expect(convert_implicit_to_explicit_dependencies).toHaveBeenCalledWith([
-      { id: 'stack-1' }
+      { id: 'stack-1', secret_backend: 'gh' }
     ])
     expect(prune_external_dependencies).toHaveBeenCalledWith([
-      { id: 'stack-1' }
+      { id: 'stack-1', secret_backend: 'gh' }
     ])
     expect(apply_stack_filter).toHaveBeenCalledWith(
-      [{ id: 'stack-1' }],
+      [{ id: 'stack-1', secret_backend: 'gh' }],
       ['stack-1']
     )
     // Verify call order: convert → prune → generate_stackfilter
@@ -136,19 +136,21 @@ describe('index.ts', () => {
     await run()
 
     expect(generate_stackfilter).toHaveBeenCalledWith(
-      [{ id: 'stack-1' }],
+      [{ id: 'stack-1', secret_backend: 'gh' }],
       '',
       {}
     )
     expect(convert_implicit_to_explicit_dependencies).toHaveBeenCalledWith([
-      { id: 'stack-1' }
+      { id: 'stack-1', secret_backend: 'gh' }
     ])
     expect(apply_stack_filter).not.toHaveBeenCalled()
   })
   it('excludes false conditions without a stack filter and rewires surviving dependencies', async () => {
     generate_stackfilter.mockImplementation(original_generate_stackfilter)
     apply_stack_filter.mockImplementation(original_apply_stack_filter)
-    generate_layerdeployment.mockImplementation(original_generate_layerdeployment)
+    generate_layerdeployment.mockImplementation(
+      original_generate_layerdeployment
+    )
 
     core.getInput.mockImplementation((name) => {
       if (name === 'deploy-config')
@@ -167,8 +169,15 @@ describe('index.ts', () => {
     expect(core.setOutput).toHaveBeenCalledWith(
       'layer-deployments',
       JSON.stringify([
-        [{ id: 'base', depends_on: [], layer: 0 }],
-        [{ id: 'consumer', depends_on: ['base'], layer: 1 }]
+        [{ id: 'base', secret_backend: 'gh', depends_on: [], layer: 0 }],
+        [
+          {
+            id: 'consumer',
+            depends_on: ['base'],
+            secret_backend: 'gh',
+            layer: 1
+          }
+        ]
       ])
     )
   })
@@ -176,7 +185,9 @@ describe('index.ts', () => {
   it('emits an empty deployment when all stack conditions are false without a filter', async () => {
     generate_stackfilter.mockImplementation(original_generate_stackfilter)
     apply_stack_filter.mockImplementation(original_apply_stack_filter)
-    generate_layerdeployment.mockImplementation(original_generate_layerdeployment)
+    generate_layerdeployment.mockImplementation(
+      original_generate_layerdeployment
+    )
 
     core.getInput.mockImplementation((name) => {
       if (name === 'deploy-config')
@@ -203,7 +214,9 @@ describe('index.ts', () => {
   it('does not fall back to all stacks when an explicit filter selects only false conditions', async () => {
     generate_stackfilter.mockImplementation(original_generate_stackfilter)
     apply_stack_filter.mockImplementation(original_apply_stack_filter)
-    generate_layerdeployment.mockImplementation(original_generate_layerdeployment)
+    generate_layerdeployment.mockImplementation(
+      original_generate_layerdeployment
+    )
 
     core.getInput.mockImplementation((name) => {
       if (name === 'deploy-config')
@@ -691,11 +704,261 @@ describe('index.ts', () => {
             type: 'terraform',
             folder: 'infra',
             site_source_type: 'custom',
+            secret_backend: 'gh',
             layer: 0
           }
         ]
       ])
     )
+  })
+
+  it('materializes the selected backend before scheduling and requires the Key Vault URL only for keyvault stacks', async () => {
+    generate_layerdeployment.mockImplementation(
+      original_generate_layerdeployment
+    )
+    const docs = [
+      {
+        sourceFile: 'first.yaml',
+        deployment: { secret_backend: 'keyvault' },
+        stacks: [{ id: 'early' }]
+      },
+      {
+        sourceFile: 'second.yaml',
+        stacks: [{ id: 'override', secret_backend: 'gh' }]
+      }
+    ]
+    core.getInput.mockImplementation((name) => {
+      if (name === 'deploy-configs') return JSON.stringify(docs)
+      if (name === 'key-vault-url') return 'https://vault.vault.azure.net/'
+      return ''
+    })
+
+    await run()
+    expect(core.setFailed).not.toHaveBeenCalled()
+    const output = (core.setOutput as jest.Mock).mock.calls.find(
+      ([name]) => name === 'layer-deployments'
+    )
+    const stacks = (
+      JSON.parse(output![1] as string) as Array<
+        Array<{ id: string; secret_backend: string }>
+      >
+    ).flat()
+    expect(stacks.map((stack) => [stack.id, stack.secret_backend])).toEqual([
+      ['early', 'keyvault'],
+      ['override', 'gh']
+    ])
+
+    jest.clearAllMocks()
+    core.getInput.mockImplementation((name) =>
+      name === 'deploy-configs' ? JSON.stringify(docs) : ''
+    )
+    await run()
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining('key-vault-url is not configured')
+    )
+    expect(core.setOutput).not.toHaveBeenCalled()
+
+    jest.clearAllMocks()
+    core.getInput.mockImplementation((name) =>
+      name === 'deploy-configs'
+        ? JSON.stringify([
+            {
+              deployment: { secret_backend: 'keyvault' },
+              stacks: [{ id: 'override', secret_backend: 'gh' }]
+            }
+          ])
+        : ''
+    )
+    await run()
+    expect(core.setFailed).not.toHaveBeenCalled()
+  })
+
+  it('schedules per-stack merged credential mappings', async () => {
+    generate_layerdeployment.mockImplementation(
+      original_generate_layerdeployment
+    )
+    core.getInput.mockImplementation((name) =>
+      name === 'deploy-configs'
+        ? JSON.stringify([
+            {
+              deployment: {
+                credentials: { AWS_ACCESS_KEY_ID: 'gh.secret.DEFAULT' }
+              },
+              stacks: [
+                {
+                  id: 'first',
+                  credentials: { AWS_ACCESS_KEY_ID: 'gh.secret.OVERRIDE' }
+                },
+                { id: 'second' }
+              ]
+            },
+            {
+              deployment: {
+                credentials: { AWS_SECRET_ACCESS_KEY: 'gh.secret.SECRET' }
+              },
+              stacks: [{ id: 'third' }]
+            }
+          ])
+        : ''
+    )
+    await run()
+    expect(core.setFailed).not.toHaveBeenCalled()
+    const output = (core.setOutput as jest.Mock).mock.calls.find(
+      ([name]) => name === 'layer-deployments'
+    )
+    const stacks = (
+      JSON.parse(output![1] as string) as Array<
+        Array<{ id: string; credentials?: Record<string, string> }>
+      >
+    ).flat()
+    expect(stacks.map(({ id, credentials }) => [id, credentials])).toEqual([
+      [
+        'first',
+        {
+          AWS_ACCESS_KEY_ID: 'gh.secret.OVERRIDE',
+          AWS_SECRET_ACCESS_KEY: 'gh.secret.SECRET'
+        }
+      ],
+      [
+        'second',
+        {
+          AWS_ACCESS_KEY_ID: 'gh.secret.DEFAULT',
+          AWS_SECRET_ACCESS_KEY: 'gh.secret.SECRET'
+        }
+      ],
+      [
+        'third',
+        {
+          AWS_ACCESS_KEY_ID: 'gh.secret.DEFAULT',
+          AWS_SECRET_ACCESS_KEY: 'gh.secret.SECRET'
+        }
+      ]
+    ])
+  })
+
+  it('rejects invalid credential names in action runtime without relying on schema', async () => {
+    core.getInput.mockImplementation((name) =>
+      name === 'deploy-configs'
+        ? JSON.stringify([
+            {
+              deployment: {
+                credentials: { ARM_CLIENT_SECRET: 'gh.secret.KEY' }
+              },
+              stacks: [{ id: 'stack' }]
+            }
+          ])
+        : ''
+    )
+    await run()
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining('ARM_CLIENT_SECRET is not allowed')
+    )
+    expect(core.setOutput).not.toHaveBeenCalled()
+  })
+
+  it('rejects a Hetzner token conflicting with inherited credentials', async () => {
+    core.getInput.mockImplementation((name) =>
+      name === 'deploy-configs'
+        ? JSON.stringify([
+            {
+              deployment: {
+                credentials: { HCLOUD_TOKEN: 'gh.secret.DEFAULT' }
+              },
+              stacks: []
+            },
+            {
+              stacks: [
+                {
+                  id: 'packer',
+                  type: 'packer',
+                  build_target: 'hetzner',
+                  packer_directory: 'packer',
+                  packer_version: '1.14.0',
+                  credentials: { HCLOUD_TOKEN: 'gh.secret.OVERRIDE' },
+                  hetzner: {
+                    location: 'fsn1',
+                    server_type: 'cax11',
+                    token: 'gh.secret.OTHER'
+                  }
+                }
+              ]
+            }
+          ])
+        : ''
+    )
+    await run()
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'hetzner.token conflicts with credentials.HCLOUD_TOKEN'
+      )
+    )
+    expect(core.setOutput).not.toHaveBeenCalled()
+  })
+
+  it('requires a Key Vault URL for a keyvault stack with inherited credentials', async () => {
+    core.getInput.mockImplementation((name) =>
+      name === 'deploy-configs'
+        ? JSON.stringify([
+            {
+              deployment: {
+                secret_backend: 'keyvault',
+                credentials: {
+                  AWS_ACCESS_KEY_ID: 'gh.secret.AWS_ACCESS_KEY_ID'
+                }
+              },
+              stacks: [{ id: 'stack' }]
+            }
+          ])
+        : ''
+    )
+    await run()
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining('key-vault-url is not configured')
+    )
+    expect(core.setOutput).not.toHaveBeenCalled()
+  })
+
+  it.each(['invalid', 'vault'])(
+    'rejects invalid backend %s even when a stack overrides it',
+    async (backend) => {
+      core.getInput.mockImplementation((name) =>
+        name === 'deploy-configs'
+          ? JSON.stringify([
+              {
+                deployment: { secret_backend: backend },
+                stacks: [{ id: 'override', secret_backend: 'gh' }]
+              }
+            ])
+          : ''
+      )
+      await run()
+      expect(core.setFailed).toHaveBeenCalledWith(
+        expect.stringContaining('deployment.secret_backend')
+      )
+      expect(core.setOutput).not.toHaveBeenCalled()
+    }
+  )
+
+  it('rejects Hetzner token on non-Packer stacks before scheduling', async () => {
+    core.getInput.mockImplementation((name) =>
+      name === 'deploy-config'
+        ? JSON.stringify([
+            {
+              id: 'infra',
+              type: 'terraform',
+              folder: 'infra',
+              hetzner: { token: 'gh.secret.hcloud_token' }
+            }
+          ])
+        : ''
+    )
+    await run()
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'hetzner.token applies only to Packer build_target hetzner'
+      )
+    )
+    expect(core.setOutput).not.toHaveBeenCalled()
   })
 
   it('rejects two Pages stacks across merged files before scheduling', async () => {
@@ -772,4 +1035,96 @@ describe('index.ts', () => {
       )
     }
   )
+
+  describe('Ansible stacks', () => {
+    // configs/ansible/k3s-arc.yaml in azure-server-fleet
+    const fleet = [
+      {
+        id: 'linux-k3s',
+        type: 'ansible',
+        ansible_inventory: 'ansible/inventory.yml',
+        ansible_playbook: 'ansible/k3s.yml',
+        'runs-on': 'ubuntu-latest-large',
+        input: []
+      },
+      {
+        id: 'linux-arc',
+        type: 'ansible',
+        ansible_inventory: 'ansible/inventory.yml',
+        ansible_playbook: 'ansible/arc.yml',
+        'runs-on': 'ubuntu-latest-large',
+        depends_on: ['linux-k3s'],
+        input: [{ arc_github_app_id: 'gh.secret.ARC_GITHUB_APP_ID' }]
+      }
+    ]
+
+    const selectLevels = async (
+      stacks: object[],
+      filter: string,
+      destroy = 'false'
+    ) => {
+      convert_implicit_to_explicit_dependencies.mockImplementation(
+        original_convert_implicit_to_explicit_dependencies
+      )
+      prune_external_dependencies.mockImplementation(
+        original_prune_external_dependencies
+      )
+      generate_layerdeployment.mockImplementation(
+        original_generate_layerdeployment
+      )
+      generate_stackfilter.mockImplementation(original_generate_stackfilter)
+      apply_stack_filter.mockImplementation(original_apply_stack_filter)
+      core.getInput.mockImplementation((name) => {
+        if (name === 'deploy-configs')
+          return JSON.stringify([{ stacks, sourceFile: 'k3s-arc.yaml' }])
+        if (name === 'stack-filter') return filter
+        if (name === 'global-vars')
+          return JSON.stringify({ dry_run: 'true', destroy })
+        return ''
+      })
+      await run()
+      const output = (core.setOutput as jest.Mock).mock.calls.find(
+        ([name]) => name === 'layer-deployments'
+      )
+      return output === undefined
+        ? undefined
+        : (JSON.parse(output[1] as string) as { id: string }[][]).map((layer) =>
+            layer.map((stack) => stack.id)
+          )
+    }
+
+    it.each([
+      ['linux-k3s', [['linux-k3s']]],
+      ['linux-arc', [['linux-arc']]],
+      ['>linux-arc', [['linux-k3s'], ['linux-arc']]]
+    ])('selects %s as %j', async (filter, expected) => {
+      expect(await selectLevels(fleet, filter)).toEqual(expected)
+      expect(core.setFailed).not.toHaveBeenCalled()
+    })
+
+    it('rejects two stacks sharing an inventory in one level', async () => {
+      const parallel = [fleet[0], { ...fleet[1], depends_on: [] }]
+      expect(await selectLevels(parallel, '')).toBeUndefined()
+      expect(core.setFailed).toHaveBeenCalledWith(
+        expect.stringContaining('share inventory "ansible/inventory.yml"')
+      )
+    })
+
+    it('rejects destroy for a selection with an Ansible stack', async () => {
+      expect(await selectLevels(fleet, '>linux-arc', 'true')).toBeUndefined()
+      expect(core.setFailed).toHaveBeenCalledWith(
+        'Ansible stack "linux-k3s" does not support destroy=true.'
+      )
+    })
+
+    it('rejects a reserved input name before scheduling', async () => {
+      const reserved = [
+        { ...fleet[0], input: [{ ansible_become_pass: 'gh.secret.X' }] }
+      ]
+      expect(await selectLevels(reserved, '')).toBeUndefined()
+      expect(core.setFailed).toHaveBeenCalledWith(
+        'Ansible stack "linux-k3s" has invalid input: "ansible_become_pass" is reserved for Ansible.'
+      )
+    })
+  })
 })

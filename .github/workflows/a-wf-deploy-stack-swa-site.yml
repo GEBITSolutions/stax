@@ -29,7 +29,7 @@ on:
       actions-version:
         type: string
         required: false
-        default: "1.7.0"
+        default: "1.16.5"
       destroy:
         type: string
         required: false
@@ -234,6 +234,7 @@ jobs:
       with:
         variables: ${{ toJson(vars) }}
         secrets: ${{ toJson(secrets) }}
+        secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         convertInputs: ${{ toJson(fromJson(inputs.data)['input']) }}
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         allowNull: ${{ inputs.destroy }}
@@ -245,6 +246,7 @@ jobs:
       with:
         variables: ${{ toJson(vars) }}
         secrets: ${{ toJson(secrets) }}
+        secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         convertInputs: ${{ toJson(fromJson(inputs.data)['input']) }}
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         allowNull: ${{ inputs.destroy }}
@@ -262,6 +264,7 @@ jobs:
       with:
         variables: ${{ toJson(vars) }}
         secrets: ${{ toJson(secrets) }}
+        secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         convertInputs: ${{ toJson(fromJson(inputs.data)['input']) }}
         additionalInputs: ${{ steps.merge-global-vars.outputs.result }}
         allowNull: ${{ inputs.destroy }}
@@ -274,7 +277,7 @@ jobs:
         oidc-enabled: ${{ vars.REPO_KEYSTORE_OIDC_ENABLED || 'false' }}
 
     - name: Add Whitelist IPs
-      if: ${{ (fromJson(inputs.data)['swa_source_type'] || 'mkdocs') == 'mkdocs' }}
+      if: ${{ (fromJson(inputs.data)['swa_source_type'] || 'mkdocs') != 'prebuilt' }}
       shell: bash
       run: |
         whitelist_ips=$(echo '${{ steps.convert-inputs-key-vault-keystore.outputs.tf-vars-map || steps.convert-inputs-key-vault.outputs.tf-vars-map || steps.convert-inputs.outputs.tf-vars-map }}' |

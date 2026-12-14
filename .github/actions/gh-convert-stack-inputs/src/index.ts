@@ -3,6 +3,7 @@ import * as core from '@actions/core'
 import { InputType, GlobalsContext, SecretReader } from './types.js'
 import { KeyVaultStore } from './keyvault-store.js'
 import { SsmParameterStore } from './ssm-store.js'
+import { writePrivateInputsFile } from './private-file.js'
 
 /**
  * The main function for the action.
@@ -11,6 +12,22 @@ import { SsmParameterStore } from './ssm-store.js'
  */
 export async function run(): Promise<void> {
   try {
+    const outputMode = core.getInput('output-mode') || 'step-output'
+    if (outputMode !== 'step-output' && outputMode !== 'private-file') {
+      throw new Error(
+        `Invalid output-mode: ${outputMode}. Expected step-output or private-file.`
+      )
+    }
+    if (outputMode === 'private-file') {
+      if (process.platform !== 'linux' && process.platform !== 'darwin') {
+        throw new Error(
+          'output-mode private-file is supported only on Linux and macOS'
+        )
+      }
+      if (!process.env.RUNNER_TEMP) {
+        throw new Error('RUNNER_TEMP is required for output-mode private-file')
+      }
+    }
     const environment_name = core.getInput('environment-name') || 'default'
     core.info(`Using Environment: ${environment_name}`)
 
@@ -54,6 +71,15 @@ export async function run(): Promise<void> {
     const aws_access_key_id = core.getInput('aws-access-key-id')
     const aws_secret_access_key = core.getInput('aws-secret-access-key')
     const aws_session_token = core.getInput('aws-session-token')
+    const secretBackend = core.getInput('secret-backend') || 'gh'
+    if (secretBackend !== 'gh' && secretBackend !== 'keyvault') {
+      throw new Error(
+        `Invalid secret-backend: ${secretBackend}. Expected gh or keyvault.`
+      )
+    }
+    if (secretBackend === 'keyvault' && !key_vault_url) {
+      throw new Error('Key Vault URL is required for secret-backend: keyvault')
+    }
 
     if (ssm_parameter_prefix && key_vault_url) {
       throw new Error(
@@ -187,7 +213,9 @@ export async function run(): Promise<void> {
 
     const globalsContext: GlobalsContext = {
       config: configGlobals,
-      pipeline: pipelineGlobals
+      pipeline: pipelineGlobals,
+      secretBackend,
+      vaultStore: null
     }
 
     const hasGlobals =
@@ -245,6 +273,7 @@ export async function run(): Promise<void> {
         },
         oidc_enabled
       )
+      globalsContext.vaultStore = secretStore
     }
 
     for (let i = 0; i < listInputs.length; i++) {
@@ -256,7 +285,7 @@ export async function run(): Promise<void> {
           secretStore,
           true,
           allowNull == 'true',
-          hasGlobals ? globalsContext : null
+          globalsContext
         )
       )
     }
@@ -265,7 +294,14 @@ export async function run(): Promise<void> {
       tf_input.push({ key, value })
     }
 
-    core.setOutput('tf-vars-map', JSON.stringify(tf_input))
+    if (outputMode === 'private-file') {
+      core.setOutput(
+        'resolved-inputs-file',
+        await writePrivateInputsFile(tf_input, process.env.RUNNER_TEMP)
+      )
+    } else {
+      core.setOutput('tf-vars-map', JSON.stringify(tf_input))
+    }
   } catch (error) {
     // Fail the workflow run if an error occurs
     if (error instanceof Error) core.setFailed(error.message)

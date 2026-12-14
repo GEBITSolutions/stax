@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ErrorObject } from "ajv/dist/2020.js";
 import { isMap, isScalar, LineCounter, parseDocument, type Document } from "yaml";
 import { isRecord } from "./guards.ts";
-import { ajv, schema, validateDeployConfig as validateSchema } from "./schema.ts";
+import { ajv, CREDENTIAL_NAMES, schema, validateDeployConfig as validateSchema } from "./schema.ts";
 
 export type Severity = "error" | "warning";
 
@@ -96,10 +96,17 @@ function checkSchema(data: unknown, report: Reporter): void {
   for (const error of validateSchema.errors ?? []) {
     // "if" errors only say a "then" branch failed; the branch's own error carries the detail.
     if (error.keyword === "if") continue;
+    // Ajv reports both the name schema's enum/pattern error and its propertyNames wrapper.
+    // For credential maps, use the wrapper so the finding points to the offending YAML key.
+    if (error.schemaPath.includes("/$defs/credentials/propertyNames/")) continue;
     const path: Path = error.instancePath
       .split("/")
       .slice(1)
       .map((segment) => (/^\d+$/.test(segment) ? Number(segment) : segment.replaceAll("~1", "/").replaceAll("~0", "~")));
+    if (error.keyword === "propertyNames" && path.at(-1) === "credentials") {
+      report.add("error", [...path, String(error.params.propertyName)], `unsupported credential name; expected one of: ${CREDENTIAL_NAMES.join(", ")}`);
+      continue;
+    }
     report.add("error", path, schemaMessage(error, path));
   }
 }
@@ -111,8 +118,8 @@ function checkUnknownKeys(value: unknown, known: string[], path: Path, report: R
   }
 }
 
-/** Mirrors validateRelativePosixPath in gh-create-deploy-config (Packer paths). */
-function packerPathProblem(value: string): string | undefined {
+/** Mirrors validateRelativePosixPath in gh-create-deploy-config (Packer and Ansible paths). */
+function relativePathProblem(value: string): string | undefined {
   if (/^[A-Za-z]:/.test(value) || value.startsWith("/")) return "must be repository-relative";
   if (/[\u0000-\u001f\u007f]/.test(value)) return "must not contain control characters";
   if (value.includes("\\")) return "must use POSIX separators";
@@ -195,8 +202,69 @@ function checkPackerScan(stack: Record<string, unknown>, index: number, report: 
   if (!isRecord(stack.scan)) return;
   const goss = stack.scan.goss;
   if (!isRecord(goss) || typeof goss.spec !== "string") return;
-  const problem = packerPathProblem(goss.spec);
+  const problem = relativePathProblem(goss.spec);
   if (problem) report.add("error", ["stacks", index, "scan", "goss", "spec"], problem);
+}
+
+/** Variables Ansible sets itself; mirrors validateAnsibleConfig in gh-create-deploy-config. */
+const ANSIBLE_RESERVED_VARIABLES = new Set([
+  "inventory_hostname",
+  "inventory_hostname_short",
+  "inventory_file",
+  "inventory_dir",
+  "playbook_dir",
+  "group_names",
+  "groups",
+  "hostvars",
+  "omit",
+  "environment",
+]);
+
+/** Ansible rules the schema cannot express; mirrors validateAnsibleConfig in gh-create-deploy-config. */
+function checkAnsibleStack(stack: Record<string, unknown>, index: number, deploymentBackend: unknown, report: Reporter): void {
+  // a-wf-ansible resolves inputs from GitHub secrets and variables only.
+  if ((stack.secret_backend ?? deploymentBackend ?? "gh") !== "gh") {
+    report.add("error", ["stacks", index, "secret_backend"], "ansible stacks support only secret_backend gh");
+  }
+  if (typeof stack.id === "string" && !/^[A-Za-z0-9_-]+$/.test(stack.id)) {
+    report.add("error", ["stacks", index, "id"], "an ansible id may contain only letters, digits, underscores and hyphens");
+  }
+  for (const field of ["ansible_inventory", "ansible_playbook"] as const) {
+    const value = stack[field];
+    const problem = typeof value === "string" ? relativePathProblem(value) : undefined;
+    if (problem) report.add("error", ["stacks", index, field], problem);
+  }
+  if (typeof stack["runs-on"] === "string" && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(stack["runs-on"])) {
+    report.add("error", ["stacks", index, "runs-on"], "must be one runner label");
+  }
+  const names = new Set<string>();
+  (Array.isArray(stack.input) ? stack.input : []).forEach((entry, inputIndex) => {
+    const path: Path = ["stacks", index, "input", inputIndex];
+    const keys = isRecord(entry) ? Object.keys(entry) : [];
+    const name = keys[0];
+    if (keys.length !== 1 || name === undefined) {
+      report.add("error", path, "ansible inputs must be single-key mappings, e.g. app_token: gh.secret.APP_TOKEN");
+      return;
+    }
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      report.add("error", [...path, name], "not a valid Ansible variable name");
+    } else if (/^ansible_/i.test(name) || ANSIBLE_RESERVED_VARIABLES.has(name.toLowerCase())) {
+      report.add("error", [...path, name], "reserved for Ansible");
+    } else if (names.has(name)) {
+      report.add("error", [...path, name], "declared twice");
+    }
+    names.add(name);
+  });
+  for (const field of ["source_repo", "source_version"]) {
+    if (stack[field]) report.add("error", ["stacks", index, field], "ansible stacks run the calling repository; external sources are not supported");
+  }
+  for (const field of ["output-var", "output-secret"]) {
+    const value = stack[field];
+    if (Array.isArray(value) && value.length > 0) report.add("error", ["stacks", index, field], "ansible stacks publish no outputs");
+  }
+  if (stack.destroy === true || stack.destroy === "true") {
+    report.add("error", ["stacks", index, "destroy"], "ansible does not support destroy");
+  }
 }
 
 /** Collects stack.<id>.var|secret.<key> references in an input value, like update_deploy_config. */
@@ -232,6 +300,8 @@ function checkPipelineRules(data: Record<string, unknown>, report: Reporter): vo
   // Cross-config references are a normal multi-config pattern: report each referenced id once per file.
   const externalDependsOn = new Map<string, { path: Path; count: number }>();
   const externalReferences = new Map<string, { path: Path; count: number }>();
+  // Stacks that depend on another config, by depends_on or stack.* reference: merged configs can move them later.
+  const externallyLinked = new Set<string>();
   const noteExternal = (seen: Map<string, { path: Path; count: number }>, id: string, path: Path) => {
     const entry = seen.get(id);
     if (entry) entry.count += 1;
@@ -258,17 +328,21 @@ function checkPipelineRules(data: Record<string, unknown>, report: Reporter): vo
     if (stack.type === "packer") {
       for (const field of ["packer_directory", "packer_template"] as const) {
         const value = stack[field];
-        const problem = typeof value === "string" ? packerPathProblem(value) : undefined;
+        const problem = typeof value === "string" ? relativePathProblem(value) : undefined;
         if (problem) report.add("error", ["stacks", index, field], problem);
       }
       checkPackerBuildTarget(stack, index, report);
       checkPackerScan(stack, index, report);
     } else {
+      if (stack.type === "ansible") checkAnsibleStack(stack, index, isRecord(data.deployment) ? data.deployment.secret_backend : undefined, report);
       if (stack.build_target !== undefined) {
         report.add("warning", ["stacks", index, "build_target"], "applies to packer stacks only");
       }
       if (stack.scan !== undefined) {
         report.add("warning", ["stacks", index, "scan"], "applies to packer stacks only");
+      }
+      if (isRecord(stack.hetzner) && stack.hetzner.token !== undefined) {
+        report.add("error", ["stacks", index, "hetzner", "token"], "applies to packer stacks with build_target hetzner only");
       }
     }
 
@@ -293,6 +367,7 @@ function checkPipelineRules(data: Record<string, unknown>, report: Reporter): vo
           deps.add(dependency);
         } else {
           noteExternal(externalDependsOn, dependency, ["stacks", index, "depends_on", depIndex]);
+          externallyLinked.add(String(stack.id));
         }
       });
     }
@@ -307,6 +382,7 @@ function checkPipelineRules(data: Record<string, unknown>, report: Reporter): vo
         deps.add(referencedId);
       } else {
         noteExternal(externalReferences, referencedId, path);
+        externallyLinked.add(stack.id);
       }
     }
   });
@@ -349,6 +425,24 @@ function checkPipelineRules(data: Record<string, unknown>, report: Reporter): vo
       );
     }
   }
+
+  // Mirrors validateAnsibleLayerOverlap: Ansible stacks of one level run in parallel.
+  // A stack linked to another config, directly or through local dependencies, may run later than this file shows.
+  const levelUncertain = (id: string, seen = new Set<string>()): boolean => {
+    if (externallyLinked.has(id)) return true;
+    seen.add(id);
+    return [...(dependencies.get(id) ?? [])].some((dep) => !seen.has(dep) && levelUncertain(dep, seen));
+  };
+  const inventoryOwners = new Map<string, string>();
+  stacks.forEach((stack, index) => {
+    if (!isRecord(stack) || stack.type !== "ansible" || typeof stack.id !== "string" || typeof stack.ansible_inventory !== "string") return;
+    const stackLevel = level.get(stack.id);
+    if (stackLevel === undefined || levelUncertain(stack.id) || firstIndexById.get(stack.id) !== index) return;
+    const key = `${stackLevel}|${stack.ansible_inventory.split("/").filter((segment) => segment !== ".").join("/")}`;
+    const owner = inventoryOwners.get(key);
+    if (owner === undefined) inventoryOwners.set(key, stack.id);
+    else report.add("error", ["stacks", index, "ansible_inventory"], `shared with "${owner}" in the same level; add depends_on so they run one after the other`);
+  });
 }
 
 const AWS_OPTION_DEFAULTS: Record<string, string> = {
@@ -387,6 +481,40 @@ function deploymentText(value: unknown): string {
   return value === undefined || value === null ? "" : String(value).trim();
 }
 
+/** Hetzner's token alias cannot coexist with an explicit HCLOUD_TOKEN mapping, including an inherited one. */
+function checkCredentialRules(data: Record<string, unknown>, report: Reporter): void {
+  const inherited = isRecord(data.deployment) && isRecord(data.deployment.credentials) ? data.deployment.credentials : undefined;
+  if (!Array.isArray(data.stacks)) return;
+  data.stacks.forEach((stack, index) => {
+    if (!isRecord(stack) || stack.type !== "packer" || stack.build_target !== "hetzner") return;
+    if (!isRecord(stack.hetzner) || stack.hetzner.token === undefined) return;
+    const mapped = isRecord(stack.credentials) && Object.hasOwn(stack.credentials, "HCLOUD_TOKEN")
+      ? stack.credentials
+      : inherited;
+    if (mapped && Object.hasOwn(mapped, "HCLOUD_TOKEN")) {
+      report.add("error", ["stacks", index, "hetzner", "token"], "conflicts with effective credentials.HCLOUD_TOKEN; use only one reference");
+    }
+  });
+}
+
+/** GitHub Environment variables are available only when the caller provides them (CLI defaults to its process). */
+function checkCredentialVaultUrl(data: Record<string, unknown>, report: Reporter, variables: Record<string, string | undefined>): void {
+  if (variables.REPO_KEYSTORE_KEY_VAULT_URL?.trim()) return;
+  const deployment = isRecord(data.deployment) ? data.deployment : undefined;
+  const defaults = deployment && isRecord(deployment.credentials) ? deployment.credentials : undefined;
+  const hasDefaults = defaults !== undefined && Object.keys(defaults).length > 0;
+  if (!Array.isArray(data.stacks)) return;
+  data.stacks.forEach((stack, index) => {
+    if (!isRecord(stack)) return;
+    const backend = stack.secret_backend ?? deployment?.secret_backend ?? "gh";
+    const overrides = isRecord(stack.credentials) ? stack.credentials : undefined;
+    if (backend !== "keyvault" || (!hasDefaults && !(overrides && Object.keys(overrides).length > 0))) return;
+    const path: Path = deployment?.secret_backend === "keyvault" && hasDefaults
+      ? ["deployment", "credentials"] : ["stacks", index, "credentials"];
+    report.add("error", path, "REPO_KEYSTORE_KEY_VAULT_URL is required for keyvault-backed credentials");
+  });
+}
+
 /** Mirrors the AWS option checks in .github/scripts/deployment-config.mjs and a-wf-setup-ci. */
 function checkDeploymentRules(data: Record<string, unknown>, report: Reporter): void {
   const deployment = data.deployment;
@@ -407,8 +535,8 @@ function checkDeploymentRules(data: Record<string, unknown>, report: Reporter): 
   }
 }
 
-/** Validates one deploy config. Findings are sorted by position. */
-export function validateConfigText(text: string): Finding[] {
+/** Validates one deploy config. Pass Environment variables explicitly when available; the CLI uses process.env. Findings are sorted by position. */
+export function validateConfigText(text: string, variables: Record<string, string | undefined> = process.env): Finding[] {
   const lineCounter = new LineCounter();
   const doc = parseDocument(text, { lineCounter, prettyErrors: false });
   const report = new Reporter(doc, lineCounter);
@@ -438,6 +566,8 @@ export function validateConfigText(text: string): Finding[] {
   if (Array.isArray(data.stacks)) {
     data.stacks.forEach((stack, index) => checkUnknownKeys(stack, KNOWN_KEYS.stack, ["stacks", index], report));
   }
+  checkCredentialRules(data, report);
+  checkCredentialVaultUrl(data, report, variables);
   checkDeploymentRules(data, report);
   checkPipelineRules(data, report);
 

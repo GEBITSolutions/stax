@@ -23,7 +23,7 @@ const fields = [
   'state_use_path_style',
 ];
 
-const requiredCommon = ['project', 'customer_id', 'stage', 'cloud', 'default_location', 'public_cloud_flag'];
+const requiredCommon = ['project', 'customer_id', 'stage', 'cloud', 'default_location'];
 const requiredAzure = [
   'resource_group_name',
   'dns_zone_name',
@@ -38,7 +38,7 @@ const requiredAws = ['state_bucket_name', 'state_region'];
 const requiredStateAzure = ['default_location', 'state_resource_group_name', 'state_storage_account_name'];
 const requiredStateAws = ['state_bucket_name'];
 const profiles = new Set(['deploy', 'state']);
-const fieldSet = new Set(fields);
+const fieldSet = new Set([...fields, 'secret_backend', 'credentials']);
 const booleanFields = new Set(['public_cloud_flag', 'aws_s3_compatible', 'aws_skip_sts_check', 'state_use_lockfile', 'state_use_path_style']);
 const endpointFields = ['aws_endpoint_url', 'aws_endpoint_url_s3', 'aws_endpoint_url_sts', 'aws_endpoint_url_iam'];
 // Optional AWS-only options with the value that keeps today's behaviour (AWS endpoints, S3 native locking, STS check).
@@ -64,6 +64,16 @@ function isAbsent(value) {
 function validateValue(field, value, source) {
   if (typeof value === 'string' && /[\r\n]/.test(value)) {
     throw new Error(`${source}.${field} must not contain newlines (unsafe for workflow environment data)`);
+  }
+  if (field === 'secret_backend') {
+    if (value !== 'keyvault' && value !== 'gh') {
+      throw new Error(`${source}.${field} must be 'keyvault' or 'gh'`);
+    }
+    return value;
+  }
+  if (field === 'credentials') {
+    if (!isMapping(value)) throw new Error(`${source}.${field} must be a mapping`);
+    return value;
   }
   if (isAbsent(value)) return undefined;
   if (booleanFields.has(field)) {
@@ -116,7 +126,7 @@ function readDeployment(mapping, source, label) {
 
 // Later selected documents win; missing fields fall back to GitHub variables.
 // profile 'deploy' (default) validates stack deployments; 'state' validates a state-backend config.
-export function resolveDeploymentContext({ documents, variables = {}, skipCloudValidation = false, profile = 'deploy' }) {
+export function resolveDeploymentContext({ documents, variables = {}, skipCloudValidation = false, profile = 'deploy', environment = '' }) {
   if (!Array.isArray(documents)) throw new Error('documents must be an array of config documents');
   if (!isMapping(variables)) throw new Error('variables must be a mapping of GitHub variables');
   if (!profiles.has(profile)) throw new Error(`profile must be 'deploy' or 'state' (received '${profile}')`);
@@ -150,6 +160,16 @@ export function resolveDeploymentContext({ documents, variables = {}, skipCloudV
     throw new Error(`deployment.cloud / GitHub variable CLOUD must be 'azure' or 'aws' (received '${result.CLOUD}')`);
   }
   result.CLOUD = cloud;
+  // Optional: most deployments target a public cloud, so an unset flag means true.
+  if (!result.PUBLIC_CLOUD_FLAG) result.PUBLIC_CLOUD_FLAG = 'true';
+  // The DNS zone defaults to the environment name on every cloud.
+  if (profile === 'deploy' && !skipCloudValidation && !result.DNS_ZONE_NAME && environment) result.DNS_ZONE_NAME = environment;
+  // Azure deployments derive these from values already known, so most setups need not repeat them.
+  // State configs describe the backend explicitly and keep requiring their own coordinates.
+  if (profile === 'deploy' && cloud === 'azure' && !skipCloudValidation) {
+    if (!result.STATE_CONTAINER_NAME && result.CUSTOMER_ID) result.STATE_CONTAINER_NAME = `${result.CUSTOMER_ID}-tfstate`;
+    if (!result.STATE_RESOURCE_GROUP_NAME && result.RESOURCE_GROUP_NAME) result.STATE_RESOURCE_GROUP_NAME = result.RESOURCE_GROUP_NAME;
+  }
   let required;
   if (profile === 'state') {
     // Backend coordinates are the whole point of a state config, so they are always enforced.

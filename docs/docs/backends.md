@@ -1,5 +1,7 @@
 # Backends
 
+If a backend already exists, point your deploy config at it. If you need to create one, run the separate [state workflow](#deploy-workflow) first. [Set up your first stateful deployment](first-stateful-deployment.md) walks through both paths and shows how to verify access with a plan.
+
 stax owns the Terraform/OpenTofu backend type: the pipeline writes an override file with an `azurerm` backend for `cloud: azure`, an `s3` backend for `cloud: aws`, or a `local` backend for stacks with `local_backend: true`. Keep an empty `backend "s3" {}` (or `backend "azurerm" {}`) block in the stack, or none at all; the bucket, key, region and flags come from the deployment context.
 
 ## AWS S3

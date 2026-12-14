@@ -21,7 +21,7 @@ on:
       actions-version:
         type: string
         required: false
-        default: "1.6.0"
+        default: "1.16.5"
     secrets:
       ARM_CLIENT_SECRET:
         required: false
@@ -147,6 +147,7 @@ jobs:
       with:
         variables: ${{ toJson(vars) }}
         secrets: ${{ toJson(secrets) }}
+        secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         convertInputs: ${{ toJson(fromJson(inputs.data)['input']) }}
         config-globals: ${{ fromJson(inputs.data)['config_globals'] && toJson(fromJson(inputs.data)['config_globals']) || '{}' }}
         pipeline-globals: ${{ inputs.env }}
@@ -158,6 +159,7 @@ jobs:
       with:
         variables: ${{ toJson(vars) }}
         secrets: ${{ toJson(secrets) }}
+        secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         convertInputs: ${{ toJson(fromJson(inputs.data)['input']) }}
         config-globals: ${{ fromJson(inputs.data)['config_globals'] && toJson(fromJson(inputs.data)['config_globals']) || '{}' }}
         pipeline-globals: ${{ inputs.env }}
@@ -177,6 +179,7 @@ jobs:
       with:
         variables: ${{ toJson(vars) }}
         secrets: ${{ toJson(secrets) }}
+        secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         convertInputs: ${{ toJson(fromJson(inputs.data)['input']) }}
         config-globals: ${{ fromJson(inputs.data)['config_globals'] && toJson(fromJson(inputs.data)['config_globals']) || '{}' }}
         pipeline-globals: ${{ inputs.env }}
@@ -195,6 +198,7 @@ jobs:
       with:
         variables: ${{ toJson(vars) }}
         secrets: ${{ toJson(secrets) }}
+        secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         convertInputs: ${{ toJson(fromJson(inputs.data)['input']) }}
         config-globals: ${{ fromJson(inputs.data)['config_globals'] && toJson(fromJson(inputs.data)['config_globals']) || '{}' }}
         pipeline-globals: ${{ inputs.env }}

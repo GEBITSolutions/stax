@@ -27,10 +27,10 @@ import * as zlib from 'node:zlib';
 import zlib__default from 'node:zlib';
 import { Transform, Readable as Readable$1, Writable } from 'node:stream';
 import { createPrivateKey, createHash, getRandomValues, createHmac, createPublicKey, sign as sign$1 } from 'node:crypto';
-import fs$1, { readFile as readFile$1, constants as constants$7 } from 'node:fs/promises';
+import fs$1, { readFile as readFile$1, mkdtemp, writeFile as writeFile$1, rm, constants as constants$7 } from 'node:fs/promises';
 import childProcess, { execFile as execFile$1, exec as exec$1 } from 'node:child_process';
-import { Buffer as Buffer$1 } from 'node:buffer';
 import path, { sep, join, dirname } from 'node:path';
+import { Buffer as Buffer$1 } from 'node:buffer';
 import { fileURLToPath } from 'node:url';
 import fs, { ReadStream, lstatSync, fstatSync, promises, readFileSync as readFileSync$1 } from 'node:fs';
 
@@ -51069,6 +51069,30 @@ async function resolveEnvValue(basePathValue, input, ghEnvironment, secretStore,
     const split = input.split('.');
     const isComplexString = shouldBeComplexString(input);
     coreExports.info(`Resolving Value for Input: ${input}, isComplexString: ${isComplexString}`);
+    if (input === 'secret_backend' || input.startsWith('secret_backend.')) {
+        if (!/^secret_backend\.secret\.[A-Za-z0-9_-]+$/.test(input)) {
+            throw new Error(`Invalid secret backend reference: ${input}`);
+        }
+        const key = input.slice('secret_backend.secret.'.length);
+        const backend = globalsContext?.secretBackend ?? 'gh';
+        let value;
+        if (backend === 'keyvault') {
+            const vaultStore = globalsContext?.vaultStore;
+            if (!vaultStore) {
+                throw new Error(`Key Vault is not configured for secret_backend.secret.${key}`);
+            }
+            value = await vaultStore.getSecret(key);
+        }
+        else {
+            value = ghEnvironment.secret[key.toUpperCase()];
+        }
+        if (!value) {
+            throw new Error(`Secret ${key} is missing or empty in ${backend} backend`);
+        }
+        coreExports.setSecret(value);
+        coreExports.info(`✓ Resolved secret_backend.secret.${key} from ${backend} backend`);
+        return { key, value };
+    }
     if (isComplexString) {
         // --- globals.* (plural) deprecation shim ---
         if (split[0] === 'globals' && split.length >= 2) {
@@ -51206,6 +51230,8 @@ async function resolveEnvValue(basePathValue, input, ghEnvironment, secretStore,
                 }
             }
             else {
+                if (type === 'secret')
+                    coreExports.setSecret(value);
                 coreExports.info(`✓ Resolved gh.${type}.${key} from GitHub Environment`);
             }
             return { key, value };
@@ -84355,6 +84381,13 @@ function convertKey(key, prefix) {
     return convertedKey.toLowerCase().replace(/_/g, '-').replace(/\./g, '-');
 }
 
+class KeyVaultReadError extends Error {
+    missing;
+    constructor(key, missing = false) {
+        super(`Failed to get secret ${key}`);
+        this.missing = missing;
+    }
+}
 /**
  * Fetches a GitHub Actions OIDC token for Azure AD federation.
  * Requires the workflow to have 'permissions: id-token: write'.
@@ -84430,16 +84463,21 @@ class KeyVaultStore {
             coreExports.info(`Getting secret: ${convertedKey}`);
             const secret = await this.client.getSecret(convertedKey);
             if (!secret.value) {
-                throw new Error(`Secret ${convertedKey} exists but has no value`);
+                throw new KeyVaultReadError(key, true);
             }
             coreExports.info(`Successfully retrieved secret: ${convertedKey}`);
             coreExports.setSecret(secret?.value);
             return secret.value;
         }
         catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            coreExports.error(`Failed to get secret ${key}: ${errorMessage}`);
-            throw new Error(`Failed to get secret ${key}: ${errorMessage}`);
+            const safeError = error instanceof KeyVaultReadError
+                ? error
+                : new KeyVaultReadError(key, error !== null &&
+                    typeof error === 'object' &&
+                    'statusCode' in error &&
+                    error.statusCode === 404);
+            coreExports.error(safeError.message);
+            throw safeError;
         }
     }
 }
@@ -98120,12 +98158,56 @@ class SsmParameterStore {
 }
 
 /**
+ * Writes resolved inputs as one JSON object to inputs.json in a new 0700
+ * directory under runnerTemp, with file mode 0600, and returns the file path.
+ * Consumers read the file (for example `ansible-playbook --extra-vars @file`),
+ * so values never appear in step outputs, argv or environment variables.
+ */
+async function writePrivateInputsFile(inputs, runnerTemp) {
+    if (!runnerTemp) {
+        throw new Error('RUNNER_TEMP is required for output-mode private-file');
+    }
+    const values = new Map();
+    for (const { key, value } of inputs) {
+        if (values.has(key))
+            throw new Error(`Duplicate input name: ${key}`);
+        values.set(key, value);
+    }
+    // mkdtemp creates the directory with mode 0700.
+    const directory = await mkdtemp(path.join(runnerTemp, 'resolved-stack-inputs-'));
+    const file = path.join(directory, 'inputs.json');
+    try {
+        await writeFile$1(file, JSON.stringify(Object.fromEntries(values)), {
+            mode: 0o600,
+            flag: 'wx'
+        });
+    }
+    catch (error) {
+        await rm(directory, { recursive: true, force: true });
+        throw error;
+    }
+    return file;
+}
+
+/**
  * The main function for the action.
  *
  * @returns Resolves when the action is complete.
  */
 async function run() {
     try {
+        const outputMode = coreExports.getInput('output-mode') || 'step-output';
+        if (outputMode !== 'step-output' && outputMode !== 'private-file') {
+            throw new Error(`Invalid output-mode: ${outputMode}. Expected step-output or private-file.`);
+        }
+        if (outputMode === 'private-file') {
+            if (process.platform !== 'linux' && process.platform !== 'darwin') {
+                throw new Error('output-mode private-file is supported only on Linux and macOS');
+            }
+            if (!process.env.RUNNER_TEMP) {
+                throw new Error('RUNNER_TEMP is required for output-mode private-file');
+            }
+        }
         const environment_name = coreExports.getInput('environment-name') || 'default';
         coreExports.info(`Using Environment: ${environment_name}`);
         const allowNull = coreExports.getInput('allowNull', {
@@ -98166,6 +98248,13 @@ async function run() {
         const aws_access_key_id = coreExports.getInput('aws-access-key-id');
         const aws_secret_access_key = coreExports.getInput('aws-secret-access-key');
         const aws_session_token = coreExports.getInput('aws-session-token');
+        const secretBackend = coreExports.getInput('secret-backend') || 'gh';
+        if (secretBackend !== 'gh' && secretBackend !== 'keyvault') {
+            throw new Error(`Invalid secret-backend: ${secretBackend}. Expected gh or keyvault.`);
+        }
+        if (secretBackend === 'keyvault' && !key_vault_url) {
+            throw new Error('Key Vault URL is required for secret-backend: keyvault');
+        }
         if (ssm_parameter_prefix && key_vault_url) {
             throw new Error('ssm-parameter-prefix and key-vault-url are mutually exclusive. Configure exactly one keystore backend.');
         }
@@ -98288,7 +98377,9 @@ async function run() {
         }
         const globalsContext = {
             config: configGlobals,
-            pipeline: pipelineGlobals
+            pipeline: pipelineGlobals,
+            secretBackend,
+            vaultStore: null
         };
         const hasGlobals = Object.keys(configGlobals).length > 0 ||
             Object.keys(pipelineGlobals).length > 0;
@@ -98321,14 +98412,20 @@ async function run() {
                 clientSecret: key_vault_sp_client_secret,
                 tenantId: key_vault_sp_tenant_id
             }, oidc_enabled);
+            globalsContext.vaultStore = secretStore;
         }
         for (let i = 0; i < listInputs.length; i++) {
-            tf_input.push(await createKeyValue(basePathValue, listInputs[i], ghEnvironment, secretStore, true, allowNull == 'true', hasGlobals ? globalsContext : null));
+            tf_input.push(await createKeyValue(basePathValue, listInputs[i], ghEnvironment, secretStore, true, allowNull == 'true', globalsContext));
         }
         for (const [key, value] of Object.entries(additionalInputs)) {
             tf_input.push({ key, value });
         }
-        coreExports.setOutput('tf-vars-map', JSON.stringify(tf_input));
+        if (outputMode === 'private-file') {
+            coreExports.setOutput('resolved-inputs-file', await writePrivateInputsFile(tf_input, process.env.RUNNER_TEMP));
+        }
+        else {
+            coreExports.setOutput('tf-vars-map', JSON.stringify(tf_input));
+        }
     }
     catch (error) {
         // Fail the workflow run if an error occurs

@@ -61,7 +61,7 @@ on:
       actions-version:
         required: false
         type: string
-        default: "1.7.0"
+        default: "1.16.5"
         description: "Github ref (branch/tag/sha) for shared actions."
     outputs:
       default-location:
@@ -311,6 +311,8 @@ jobs:
         path: _shared_actions
         sparse-checkout: |
           .github/actions/gh-create-deploy-config
+          .github/actions/artifact-cloud
+          .github/actions/artifact-ghes
           .github/scripts
         clean: false
 
@@ -333,47 +335,13 @@ jobs:
             variables: JSON.parse(process.env.DEPLOYMENT_VARIABLES),
             skipCloudValidation: process.env.SKIP_CLOUD_VALIDATION === 'true',
             profile: process.env.CONFIG_PROFILE,
+            environment: process.env.ENVIRONMENT,
           });
           for (const [name, value] of Object.entries(resolved)) {
             // AWS_ENDPOINT_URL* would redirect every later AWS CLI/SDK call in this job; keep them prefixed.
             core.exportVariable(name.startsWith('AWS_ENDPOINT_URL') ? `DEPLOYMENT_${name}` : name, value);
           }
           core.setOutput('default-location', resolved.DEFAULT_LOCATION);
-
-    - name: Validate Environment
-      id: validate-env
-      uses: actions/github-script@v8
-      env:
-        SKIP_AZURE_CREDENTIALS_VALIDATION: ${{ inputs.skip-azure-credentials-validation }}
-        OIDC_ENABLED: ${{ vars.OIDC_ENABLED || 'false' }}
-      with:
-        script: |
-          const env = process.env;
-          const skipCloudValidation = (env.SKIP_AZURE_CREDENTIALS_VALIDATION || 'false') === 'true';
-          const oidcEnabled = (env.OIDC_ENABLED || 'false') === 'true';
-          const cloud = env.CLOUD;
-          const required_vars = skipCloudValidation || cloud === 'aws'
-            ? [] : ['ARM_CLIENT_ID', 'ARM_TENANT_ID', 'ARM_SUBSCRIPTION_ID'];
-          const required_secrets = skipCloudValidation ? [] : cloud === 'aws'
-            ? (oidcEnabled ? ['AWS_ROLE_ARN'] : ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'])
-            : (oidcEnabled ? [] : ['ARM_CLIENT_SECRET']);
-
-          const missing_vars = required_vars.filter((key) => !env[key]);
-          const missing_secrets = required_secrets.filter((key) => !env[key]);
-          if (missing_vars.length > 0) {
-            core.setFailed(`Required environment variables are missing: ${missing_vars.join(', ')}`);
-          }
-          if (missing_secrets.length > 0) {
-            core.setFailed(`Required environment secrets are missing: ${missing_secrets.join(', ')}`);
-          }
-
-          // OIDC exchanges a GitHub token (audience sts.amazonaws.com) at AWS STS; S3-compatible stores do not offer that.
-          if (cloud === 'aws' && oidcEnabled && (env.DEPLOYMENT_AWS_ENDPOINT_URL || env.DEPLOYMENT_AWS_ENDPOINT_URL_STS)) {
-            core.setFailed('OIDC_ENABLED cannot be combined with aws_endpoint_url / aws_endpoint_url_sts. Use static AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY secrets for S3-compatible endpoints.');
-          }
-          if (cloud === 'aws' && env.STATE_USE_LOCKFILE === 'false') {
-            core.warning('state_use_lockfile is false: Terraform state is not locked, so concurrent deployments of a stack can corrupt its state.');
-          }
 
     - name: Eval Branch or Tag Name
       id: get-tag
@@ -493,10 +461,21 @@ jobs:
       uses: ./_shared_actions/.github/actions/gh-create-deploy-config
       with:
         deploy-depth: "14"
+        key-vault-url: ${{ vars.REPO_KEYSTORE_KEY_VAULT_URL }}
         stack-filter: ${{ inputs.stack_filter }}
         deploy-configs: ${{ steps.read-deploy-config.outputs.deploy-configs }}
         global-vars: ${{ steps.global-env-vars.outputs.global-vars }}
         external-repos: ${{ steps.read-deploy-config.outputs.external-repos }}
+
+    - name: Validate Environment
+      id: validate-env
+      uses: actions/github-script@v8
+      env:
+        SKIP_AZURE_CREDENTIALS_VALIDATION: ${{ inputs.skip-azure-credentials-validation }}
+        OIDC_ENABLED: ${{ vars.OIDC_ENABLED || 'false' }}
+        LAYER_DEPLOYMENTS_JSON: ${{ steps.create-deploy-config.outputs.layer-deployments }}
+      with:
+        script: await (await import(require('node:url').pathToFileURL(`${process.env.GITHUB_WORKSPACE}/_shared_actions/.github/scripts/validate-environment.mjs`))).validateEnvironment({ core });
 
     - name: Build Layer JSON
       id: build-layers
@@ -514,8 +493,18 @@ jobs:
         echo "ci-config=${ci_config}" >> "$GITHUB_OUTPUT"
 
     - name: Upload Layer Deployment Artifact
-      uses: actions/upload-artifact@v7
+      if: ${{ !endsWith(github.api_url, '/api/v3') }}
+      uses: ./_shared_actions/.github/actions/artifact-cloud
       with:
+        operation: upload
+        name: ${{ steps.prefix.outputs.value }}layer-deployment-json
+        path: ${{ steps.prefix.outputs.value }}layer_deployments.json
+
+    - name: Upload Layer Deployment Artifact (GHES)
+      if: ${{ endsWith(github.api_url, '/api/v3') }}
+      uses: ./_shared_actions/.github/actions/artifact-ghes
+      with:
+        operation: upload
         name: ${{ steps.prefix.outputs.value }}layer-deployment-json
         path: ${{ steps.prefix.outputs.value }}layer_deployments.json
 

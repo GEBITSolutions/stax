@@ -15,6 +15,7 @@ on:
       - .github/workflows/a-wf-deploy-stack-github-pages-site.yml
       - .github/actions/static-site-build/**
       - .github/actions/gh-create-deploy-config/**
+      - .github/actions/artifact-*/**
       - .github/scripts/github-pages-config*.mjs
       - .github/scripts/docs-release-config*.mjs
       - .github/workflows/release.yml
@@ -83,7 +84,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.1.0
       - run: >-
           uv run --no-project --python 3.12 python -m unittest discover
-          -s .github/actions/static-site-build -p 'test_versioned_site.py'
+          -s .github/actions/static-site-build -p 'test_*.py'
 
   setup:
     name: Resolve documentation stack

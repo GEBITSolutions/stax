@@ -32,6 +32,16 @@
   "$defs": {
     "deploymentValue": { "type": ["string", "null"], "pattern": "^[^\\r\\n]*$" },
     "deploymentFlag": { "type": ["boolean", "string", "null"], "pattern": "^(?:true|false|[^\\S\\r\\n]*)$" },
+    "credentialReference": { "type": "string", "pattern": "^(secret_backend|gh)\\.secret\\.[A-Za-z0-9_]+$" },
+    "credentials": {
+      "description": "Explicit credential references. Only listed runtime credential names are accepted; values must reference GitHub or the selected secret backend.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]*$",
+        "enum": ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "HCLOUD_TOKEN", "INFRACOST_API_KEY", "CI_GITHUB_PAT", "CI_GITHUB_TOKEN_TERRAFORM", "TF_PROVIDER_GH_OWNER"]
+      },
+      "additionalProperties": { "$ref": "#/$defs/credentialReference" }
+    },
     "endpointUrl": {
       "type": ["string", "null"],
       "pattern": "^(?:[^\\S\\r\\n]*(?:https://[^\\s@/?#\\\\]+(?:/[^\\s@?#\\\\]*)?|http://(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::[0-9]+)?(?:/[^\\s@?#\\\\]*)?)[^\\S\\r\\n]*|[^\\S\\r\\n]*)$"
@@ -41,17 +51,19 @@
       "additionalProperties": false,
       "properties": {
         "project": { "description": "Project name; falls back to GitHub PROJECT.", "$ref": "#/$defs/deploymentValue" },
+        "secret_backend": { "description": "Default secret store for secret_backend.secret.<key> references. Overridable per stack. Default gh.", "type": "string", "enum": ["keyvault", "gh"], "default": "gh" },
+        "credentials": { "description": "Default credential references for stacks in this deployment. A stack can override individual names.", "$ref": "#/$defs/credentials" },
         "customer_id": { "description": "Customer identifier; falls back to CUSTOMER_ID.", "$ref": "#/$defs/deploymentValue" },
         "stage": { "description": "Deployment stage; falls back to STAGE.", "$ref": "#/$defs/deploymentValue" },
         "cloud": { "description": "Azure or AWS, case-insensitive; falls back to CLOUD.", "type": ["string", "null"], "pattern": "^(?:[aA][zZ][uU][rR][eE]|[aA][wW][sS]|[^\\S\\r\\n]*)$" },
         "default_location": { "description": "Cloud region; falls back to DEFAULT_LOCATION.", "$ref": "#/$defs/deploymentValue" },
         "resource_group_name": { "description": "Azure resource group; falls back to RESOURCE_GROUP_NAME.", "$ref": "#/$defs/deploymentValue" },
-        "public_cloud_flag": { "description": "Public-cloud flag; falls back to PUBLIC_CLOUD_FLAG. An explicit false overrides GitHub.", "type": ["boolean", "string", "null"], "pattern": "^(?:true|false|[^\\S\\r\\n]*)$" },
-        "dns_zone_name": { "description": "DNS zone; falls back to DNS_ZONE_NAME.", "$ref": "#/$defs/deploymentValue" },
+        "public_cloud_flag": { "description": "Public-cloud flag; falls back to PUBLIC_CLOUD_FLAG, then to true. An explicit false overrides GitHub.", "type": ["boolean", "string", "null"], "pattern": "^(?:true|false|[^\\S\\r\\n]*)$" },
+        "dns_zone_name": { "description": "DNS zone; falls back to DNS_ZONE_NAME, then (Azure deployments) to the GitHub Environment name.", "$ref": "#/$defs/deploymentValue" },
         "dns_zone_resource_group_name": { "description": "Azure DNS resource group; falls back to DNS_ZONE_RESOURCE_GROUP_NAME.", "$ref": "#/$defs/deploymentValue" },
         "state_storage_account_name": { "description": "Azure state account; falls back to STATE_STORAGE_ACCOUNT_NAME.", "$ref": "#/$defs/deploymentValue" },
-        "state_container_name": { "description": "Azure state container; falls back to STATE_CONTAINER_NAME.", "$ref": "#/$defs/deploymentValue" },
-        "state_resource_group_name": { "description": "Azure state resource group; falls back to STATE_RESOURCE_GROUP_NAME.", "$ref": "#/$defs/deploymentValue" },
+        "state_container_name": { "description": "Azure state container; falls back to STATE_CONTAINER_NAME, then to <customer_id>-tfstate.", "$ref": "#/$defs/deploymentValue" },
+        "state_resource_group_name": { "description": "Azure state resource group; falls back to STATE_RESOURCE_GROUP_NAME, then to resource_group_name.", "$ref": "#/$defs/deploymentValue" },
         "state_bucket_name": { "description": "AWS state bucket; falls back to STATE_BUCKET_NAME.", "$ref": "#/$defs/deploymentValue" },
         "state_region": { "description": "AWS state region; falls back to STATE_REGION.", "$ref": "#/$defs/deploymentValue" },
         "aws_endpoint_url": { "description": "AWS only: base endpoint for every AWS service, e.g. a MinIO server; falls back to AWS_ENDPOINT_URL. https, or http on localhost.", "$ref": "#/$defs/endpointUrl" },
@@ -96,6 +108,7 @@
             "script",
             "bizep",
             "github-pages-site-deploy",
+            "ansible",
             "helm"
           ]
         },
@@ -103,6 +116,8 @@
         "depends_on": { "description": "Stack ids deployed before this one.", "$ref": "#/$defs/stringList", "examples": [[]], "x-stax-types": "all" },
         "stack-groups": { "description": "Groups for selecting stacks in the deploy form.", "$ref": "#/$defs/stringList", "examples": [["core"]], "x-stax-types": "all" },
         "runs-on": { "description": "Runner label.", "type": "string", "examples": ["ubuntu-24.04"], "x-stax-types": "all" },
+        "secret_backend": { "description": "Overrides deployment.secret_backend for this stack. Default inherits deployment, then gh.", "type": "string", "enum": ["keyvault", "gh"], "examples": ["gh"], "x-stax-types": "all" },
+        "credentials": { "description": "Credential references merged over deployment.credentials by name. A mapped but missing secret fails deployment.", "$ref": "#/$defs/credentials", "examples": [{ "AWS_ACCESS_KEY_ID": "secret_backend.secret.aws_access_key_id" }], "x-stax-types": "all" },
         "input": {
           "description": "Inputs: reference strings (global.pipeline.var.<key>, stack.<id>.var.<key>, ...) or key/value maps.",
           "type": "array",
@@ -182,13 +197,14 @@
           "properties": {
             "location": { "description": "Hetzner location, for example fsn1.", "type": "string", "pattern": "^[a-z]{2,4}[0-9]?$", "examples": ["fsn1"] },
             "server_type": { "description": "Temporary build server type, for example cax11.", "type": "string", "pattern": "^[a-z][a-z0-9]{1,31}$", "examples": ["cax11"] },
-            "snapshot_name": { "description": "Snapshot name. Defaults to the stack id.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$", "examples": ["personal-assistant-golden"] },
+            "token": { "description": "Hetzner API token reference; alias of credentials.HCLOUD_TOKEN. Do not set both, including an inherited deployment credential. When unset, the workflow uses the HCLOUD_TOKEN GitHub Environment secret.", "$ref": "#/$defs/credentialReference", "examples": ["secret_backend.secret.hcloud_token", "gh.secret.hcloud_token"], "x-stax-types": ["packer"] },
+            "snapshot_name": { "description": "Snapshot name. Defaults to the stack id.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$", "examples": ["base-image-golden"] },
             "snapshot_labels": {
               "description": "Extra snapshot labels. STAX adds stax_stack_id, stax_env, stax_git_sha, stax_build_target and managed_by=stax.",
               "type": "object",
               "additionalProperties": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$" },
               "propertyNames": { "pattern": "^[A-Za-z](?:[A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$" },
-              "examples": [{ "personal-assistant": "true", "role": "golden" }]
+              "examples": [{ "base-image": "true", "role": "golden" }]
             },
             "keep_last": { "description": "Matching snapshots to retain after a successful build. Default 3. 0 keeps only the snapshot just built; on destroy, 0 deletes every match.", "type": "integer", "minimum": 0, "maximum": 100, "default": 3, "examples": [3] }
           }
@@ -281,7 +297,10 @@
 
         "image_name": { "type": "string", "examples": ["my-app"], "x-stax-types": ["docker-build-push"] },
         "dockerfile_folder": { "description": "Build context containing the Dockerfile.", "type": "string", "examples": ["docker/my-app"], "x-stax-types": ["docker-build-push"] },
+        "builder": { "description": "Image builder: docker (default) or direct buildctl.", "type": "string", "enum": ["docker", "buildkit"], "examples": ["buildkit"], "x-stax-types": ["docker-build-push"] },
+        "buildkit_address": { "description": "BuildKit daemon address used by buildctl.", "type": "string", "minLength": 1, "examples": ["unix:///run/buildkit/buildkitd.sock"], "x-stax-types": ["docker-build-push"] },
         "no_cache": { "type": "boolean", "examples": [false], "x-stax-types": ["docker-build-push"] },
+        "platforms": { "description": "Container platforms to build, comma-joined for docker/build-push-action. Defaults to linux/amd64.", "$ref": "#/$defs/stringList", "examples": [["linux/amd64"]], "x-stax-types": ["docker-build-push"] },
         "registry": { "type": "string", "examples": ["ghcr.io"], "x-stax-types": ["docker-build-push"] },
         "registy": { "description": "Deprecated misspelling of registry; still read and wins over registry.", "type": "string" },
         "input-gh-secrets": { "description": "Build secrets: secret id to GitHub secret name.", "type": "object", "additionalProperties": { "type": "string" }, "examples": [{ "npm_token": "NPM_TOKEN" }], "x-stax-types": ["docker-build-push"] },
@@ -306,6 +325,9 @@
         "script": { "description": "Script path relative to the source checkout.", "type": "string", "minLength": 1, "examples": ["scripts/deploy.sh"], "x-stax-types": ["script"] },
         "resource_prefix": { "type": "string", "examples": ["app"], "x-stax-types": ["script", "bizep"] },
         "template": { "description": "Bicep template path for bizep stacks.", "type": "string", "minLength": 1, "examples": ["bicep/main.bicep"], "x-stax-types": ["bizep"] },
+
+        "ansible_inventory": { "description": "YAML inventory path relative to the repository root.", "type": "string", "pattern": "\\.ya?ml$", "examples": ["ansible/inventory.yml"], "x-stax-types": ["ansible"] },
+        "ansible_playbook": { "description": "Playbook path relative to the repository root.", "type": "string", "pattern": "\\.ya?ml$", "examples": ["ansible/site.yml"], "x-stax-types": ["ansible"] },
 
         "chart": { "description": "OCI chart reference.", "type": "string", "pattern": "^oci://\\S+$", "examples": ["oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller"], "x-stax-types": ["helm"] },
         "chart_version": { "description": "Exact chart version.", "type": "string", "minLength": 1, "examples": ["0.15.1"], "x-stax-types": ["helm"] },
@@ -348,6 +370,10 @@
         {
           "if": { "properties": { "type": { "const": "bizep" } }, "required": ["type"] },
           "then": { "required": ["template"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ansible" } }, "required": ["type"] },
+          "then": { "required": ["ansible_inventory", "ansible_playbook", "runs-on"] }
         },
         {
           "if": { "properties": { "type": { "const": "helm" } }, "required": ["type"] },

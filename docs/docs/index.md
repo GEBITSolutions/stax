@@ -10,7 +10,7 @@ hide:
   <div>
     <p class="stax-eyebrow">Open source · GitHub Actions</p>
     <h1 id="stax-framework">STAX Framework</h1>
-    <p class="stax-hero__lead">A modern open-source opinionated GitHub Workflow Framework to combine and deploy all of your cloud infrastructure and services.</p>
+    <p class="stax-hero__lead">Deploy infrastructure and services in dependency order with reusable GitHub Actions workflows.</p>
     <p class="stax-hero__credit">Developed by <a href="https://www.gebit.de/">GEBIT Solutions</a>.</p>
     <div class="stax-actions">
       <a class="stax-button" href="installation/"><span>Get started <span aria-hidden="true">→</span></span></a>
@@ -41,7 +41,7 @@ hide:
   </section>
   <section class="stax-card">
     <span class="stax-card__label">Control delivery</span>
-    <h2><a href="configuration/">Deploy in dependency order <span aria-hidden="true">→</span></a></h2>
+    <h2><a href="running-a-deployment/#how-stax-orders-stacks">Deploy in dependency order <span aria-hidden="true">→</span></a></h2>
     <p>Provision shared resources before their services. Review changes in pull requests and use GitHub Environment approvals for production.</p>
   </section>
 </div>

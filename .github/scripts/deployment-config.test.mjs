@@ -48,6 +48,49 @@ test('exports all deployment fields as strings, normalizing cloud and Azure stor
   });
 });
 
+test('accepts secret_backend as a config-only field without exporting a cloud variable', () => {
+  for (const backend of ['keyvault', 'gh']) {
+    const context = resolve({ ...azure, secret_backend: backend });
+    assert.equal(context.PROJECT, 'widget');
+    assert.equal(Object.hasOwn(context, 'SECRET_BACKEND'), false);
+  }
+  assert.equal(Object.hasOwn(resolve(), 'SECRET_BACKEND'), false);
+  const context = resolveDeploymentContext({
+    documents: [
+      { sourceFile: 'first.yaml', deployment: { ...azure, secret_backend: 'keyvault' } },
+      { sourceFile: 'second.yaml', deployment: { secret_backend: 'gh' } },
+    ],
+  });
+  assert.equal(context.PROJECT, 'widget');
+  assert.equal(Object.hasOwn(context, 'SECRET_BACKEND'), false);
+  assert.equal(Object.hasOwn(resolve(azure, { variables: { SECRET_BACKEND: 'keyvault' } }), 'SECRET_BACKEND'), false);
+});
+
+test('accepts deployment credentials without exporting secret references as variables', () => {
+  const context = resolve({
+    ...azure,
+    credentials: { AWS_ACCESS_KEY_ID: 'gh.secret.AWS_ACCESS_KEY_ID' },
+  });
+  assert.equal(context.PROJECT, 'widget');
+  assert.equal(Object.hasOwn(context, 'CREDENTIALS'), false);
+  assert.equal(Object.hasOwn(context, 'AWS_ACCESS_KEY_ID'), false);
+  assert.throws(() => resolve({ ...azure, credentials: [] }), /deployment.credentials must be a mapping/);
+});
+
+test('rejects invalid backend even when a later selected deployment replaces it', () => {
+  for (const value of ['invalid', 'vault', '', null, false, 1, 'vault\nINJECTED=1']) {
+    assert.throws(() => resolve({ ...azure, secret_backend: value }), /deployment.secret_backend/, String(value));
+  }
+  for (const backend of ['invalid', 'vault']) {
+    assert.throws(() => resolveDeploymentContext({
+      documents: [
+        { sourceFile: 'first.yaml', deployment: { ...azure, secret_backend: backend } },
+        { sourceFile: 'second.yaml', deployment: { secret_backend: 'gh' } },
+      ],
+    }), /first.yaml.*deployment.secret_backend/);
+  }
+});
+
 test('merges selected mappings in order before falling back to GitHub variables', () => {
   const context = resolveDeploymentContext({
     documents: [
@@ -81,16 +124,40 @@ test('allows absent deployment mappings with complete GitHub variables, without 
   assert.throws(() => resolveDeploymentContext({ documents: [] }), /deployment\.project.*GitHub variable PROJECT/);
 });
 
-test('preserves explicit false and requires all common fields even when cloud validation is skipped', () => {
+test('preserves explicit false, defaults public_cloud_flag to true and requires the other common fields even when cloud validation is skipped', () => {
+  assert.equal(resolve({ ...azure, public_cloud_flag: null }).PUBLIC_CLOUD_FLAG, 'true');
   assert.equal(resolve({ ...azure, public_cloud_flag: false }).PUBLIC_CLOUD_FLAG, 'false');
   assert.equal(resolve({ ...azure, public_cloud_flag: null }, { variables: { PUBLIC_CLOUD_FLAG: 'false' } }).PUBLIC_CLOUD_FLAG, 'false');
   const pages = resolve({ project: 'docs', customer_id: 'acme', stage: 'dev', cloud: 'AWS', default_location: 'eu-west-1', public_cloud_flag: false }, { skipCloudValidation: true });
   assert.equal(pages.PUBLIC_CLOUD_FLAG, 'false');
   assert.equal(pages.STATE_BUCKET_NAME, '');
   assert.equal(pages.STATE_STORAGE_ACCOUNT_NAME, '');
-  for (const field of ['project', 'customer_id', 'stage', 'cloud', 'default_location', 'public_cloud_flag']) {
+  for (const field of ['project', 'customer_id', 'stage', 'cloud', 'default_location']) {
     assert.throws(() => resolve({ ...azure, [field]: null }, { skipCloudValidation: true }), new RegExp(`deployment\\.${field}.*GitHub variable ${field.toUpperCase()}`));
   }
+});
+
+test('derives Azure state container, DNS zone and state resource group when unset', () => {
+  const unset = { ...azure, dns_zone_name: '', state_container_name: '', state_resource_group_name: '' };
+  const derived = resolve(unset, { environment: 'dev.example.org' });
+  assert.equal(derived.STATE_CONTAINER_NAME, 'acme-tfstate');
+  assert.equal(derived.DNS_ZONE_NAME, 'dev.example.org');
+  assert.equal(derived.STATE_RESOURCE_GROUP_NAME, 'rg-widget');
+  // Explicit values and variables win over the derived defaults.
+  const explicit = resolve(unset, { environment: 'dev.example.org', variables: { STATE_CONTAINER_NAME: 'shared', DNS_ZONE_NAME: 'zone.org', STATE_RESOURCE_GROUP_NAME: 'rg-state-var' } });
+  assert.deepEqual([explicit.STATE_CONTAINER_NAME, explicit.DNS_ZONE_NAME, explicit.STATE_RESOURCE_GROUP_NAME], ['shared', 'zone.org', 'rg-state-var']);
+  // Without an environment name no DNS zone is derived.
+  assert.throws(() => resolve(unset), /deployment\.dns_zone_name/);
+  // State configs keep their explicit backend coordinates.
+  assert.throws(() => resolveDeploymentContext({ profile: 'state', environment: 'dev.example.org', documents: [{ sourceFile: 's.yaml', deployment: { cloud: 'azure', default_location: 'northeurope', state_storage_account_name: 'stacme' } }] }), /deployment\.state_resource_group_name/);
+});
+
+test('derives the DNS zone from the environment name on AWS and keeps explicit values', () => {
+  const aws = { project: 'api', customer_id: 'acme', stage: 'prod', cloud: 'AWS', default_location: 'eu-west-1', public_cloud_flag: 'false', state_bucket_name: 'state-bucket', state_region: 'eu-west-1' };
+  assert.equal(resolve(aws, { environment: 'rp.example.org' }).DNS_ZONE_NAME, 'rp.example.org');
+  assert.equal(resolve({ ...aws, dns_zone_name: 'zone.org' }, { environment: 'rp.example.org' }).DNS_ZONE_NAME, 'zone.org');
+  assert.equal(resolve(aws, { environment: 'rp.example.org', variables: { DNS_ZONE_NAME: 'var.org' } }).DNS_ZONE_NAME, 'var.org');
+  assert.equal(resolve(aws).DNS_ZONE_NAME, '');
 });
 
 test('requires only the selected cloud state fields for non-Pages deployments', () => {
@@ -100,7 +167,7 @@ test('requires only the selected cloud state fields for non-Pages deployments', 
   for (const field of ['state_bucket_name', 'state_region']) {
     assert.throws(() => resolve({ ...aws, [field]: '' }), new RegExp(`deployment\\.${field}.*GitHub variable ${field.toUpperCase()}`));
   }
-  for (const field of ['resource_group_name', 'dns_zone_name', 'dns_zone_resource_group_name', 'state_storage_account_name', 'state_container_name', 'state_resource_group_name']) {
+  for (const field of ['resource_group_name', 'dns_zone_name', 'dns_zone_resource_group_name', 'state_storage_account_name']) {
     assert.throws(() => resolve({ ...azure, [field]: '' }), new RegExp(`deployment\\.${field}.*GitHub variable ${field.toUpperCase()}`));
   }
   assert.equal(resolve({ ...azure, state_container_name: '' }, { variables: { STATE_CONTAINER_NAME: 'shared-state' } }).STATE_CONTAINER_NAME, 'shared-state');

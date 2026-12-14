@@ -16,6 +16,37 @@ Checked boxes indicate support. Unchecked boxes indicate planned support, not av
 - [x] **Docker** (`docker-build-push`): build container images and push them to a registry.
 - [x] **Packer** (`packer`): build machine images for Azure Compute Gallery or Hetzner Cloud. AWS AMIs are reserved and not implemented.
 
+### Docker images
+
+`type: docker-build-push` takes `dockerfile_folder` (the build context containing the Dockerfile) and `image_name`, and pushes to GHCR or the registry given as `docker_registry_url`. `no_cache` and `registry` are optional; `input-gh-secrets` passes build secrets.
+
+Optional `platforms` lists the container platforms to build, for example `platforms: [linux/amd64, linux/arm64]`. The workflow sets up QEMU and Buildx, so foreign architectures build through emulation; the template's base image must support them. Unset, `platforms` keeps the previous behaviour and builds only `linux/amd64`.
+
+To use a pre-existing rootless BuildKit daemon directly, set `builder: buildkit` and `buildkit_address` to its address. The selected runner must have `buildctl` on PATH and access to the daemon. This path does not set up Docker, Buildx, QEMU or the daemon; cross-platform builds require suitable workers or emulation already available. Omit `builder` to keep the existing Docker/Buildx behavior. The job creates a temporary Docker-compatible registry authentication file for `buildctl` and removes it after the build. The same context, tags, labels, platforms, build secrets, no-cache and dry-run settings apply. On a dry run with a single platform nothing is exported, matching the Docker path's build-without-push behavior; a multi-platform dry run exports a temporary OCI archive (removed after the job) because BuildKit's default exporter is single-platform.
+
+```yaml
+stacks:
+  - id: app
+    type: docker-build-push
+    dockerfile_folder: docker/app
+    image_name: my-app
+    builder: buildkit
+    buildkit_address: unix:///run/buildkit/buildkitd.sock
+    platforms: [linux/amd64]
+    runs-on: build-runner
+```
+
+The BuildKit daemon must be trusted and protected from unauthorized clients. Rootless mode has isolation and Kubernetes security-context caveats; consult the [BuildKit rootless documentation](https://github.com/moby/buildkit/blob/master/docs/rootless.md) for the deployed version. Do not expose an unauthenticated daemon to untrusted networks. When using a remote TCP daemon, configure transport security separately; this executor does not provision TLS certificates.
+
+```yaml
+stacks:
+  - id: app
+    type: docker-build-push
+    dockerfile_folder: docker/app
+    image_name: my-app
+    platforms: [linux/amd64, linux/arm64]
+```
+
 ### Packer images
 
 `type: packer` takes `packer_directory`, an exact `packer_version`, and an optional `packer_template` (default `.`). `build_target` selects the publisher. Omit it, or set `azure`, to keep today's Azure Compute Gallery behavior.
@@ -53,16 +84,16 @@ Downstream stacks read published values with `stack.<id>.var.<output>`:
 stacks:
   - id: golden-hetzner
     type: packer
-    packer_directory: packer/personal-assistant
+    packer_directory: packer/base-image
     packer_template: .
     packer_version: "1.16.1"
     build_target: hetzner
     hetzner:
       location: fsn1
       server_type: cax11
-      snapshot_name: personal-assistant-golden
+      snapshot_name: base-image-golden
       snapshot_labels:
-        personal-assistant: "true"
+        base-image: "true"
         role: golden
       keep_last: 3
     output-var: [image_id, image_ref, build_target, version, labels]
@@ -75,9 +106,9 @@ stacks:
 ## Deployments
 
 - [x] **Cloud functions** (`function-build-deploy`): build and deploy cloud functions.
-- [x] **Azure Static Web Apps** (`swa-site-deploy`): deploy websites.
+- [x] **Azure Static Web Apps** (`swa-site-deploy`): build MkDocs or Zensical documentation (`swa_source_type`), or deploy a prebuilt static site.
 - [x] **Azure Static Web Apps documentation** (`swa-docs-site-deploy`): deploy documentation sites.
-- [x] **Amazon S3** (`s3-site-deploy`): deploy static websites.
+- [x] **Amazon S3** (`s3-site-deploy`): build MkDocs or Zensical documentation (`site_source_type`), or deploy a prebuilt static site behind CloudFront.
 - [x] **GitHub Pages** (`github-pages-site-deploy`): build MkDocs or Zensical documentation, or publish a prebuilt static site.
 
 ## Scripts
@@ -86,6 +117,37 @@ Use the `script` workflow type to run custom scripts:
 
 - [x] **Bash**: run shell scripts.
 - [x] **Python**: run Python scripts.
+
+## Configuration management
+
+- [x] **Ansible** (`ansible`): run a playbook from the calling repository against an inventory over SSH.
+
+```yaml
+stacks:
+  - id: linux-k3s
+    type: ansible
+    ansible_inventory: ansible/inventory.yml
+    ansible_playbook: ansible/k3s.yml
+    runs-on: ubuntu-latest   # a Linux runner that reaches the hosts
+    input: []
+  - id: linux-arc
+    type: ansible
+    ansible_inventory: ansible/inventory.yml
+    ansible_playbook: ansible/arc.yml
+    runs-on: ubuntu-latest
+    depends_on: [linux-k3s]
+    input:
+      - arc_github_app_id: gh.secret.ARC_GITHUB_APP_ID
+```
+
+- Both paths are repository-relative `.yml`/`.yaml` files inside the calling repository; `source_repo`, outputs and `destroy` are rejected.
+- Dry runs (`dry-run: true`, the default) run `ansible-playbook --check --diff`; `dry-run: false` applies.
+- The job binds the deployment's GitHub Environment. `ANSIBLE_SSH_PRIVATE_KEY` (an unencrypted private key) comes from that Environment or is passed to `a-wf-deploy-levels.yml`. Host keys are accepted on first use for the run only.
+- Each `input` entry becomes one Ansible extra variable, named by its key, with the usual `gh.secret.*`, `gh.var.*`, `global.*` and literal values. STAX writes them to a private `0600` file passed as `--extra-vars @file`, never to the command line, the log or the environment, and deletes it after the run. Names must be valid Ansible variable names and must not be reserved (`ansible_*`, `hostvars`, `environment`, ...). Tooling secrets such as `ANSIBLE_SSH_PRIVATE_KEY`, `ARM_*` and GitHub tokens cannot be inputs.
+- Two Ansible stacks on the same inventory cannot run in the same level; make one depend on the other.
+- Select one stack with `stack_filter: linux-arc`, or the stack and its dependencies with `stack_filter: ">linux-arc"`.
+
+`a-wf-ansible-source-checks.yml` checks a repository's `configs/ansible/*.yaml` without secrets or host contact: it tests the STAX actions at `actions-version` (a release tag or commit SHA), verifies their committed bundles, selects every Ansible stack alone and with its dependencies, syntax-checks the inventories and playbooks, and lints the caller's workflows.
 
 ## Helm deployments
 
@@ -122,4 +184,4 @@ stacks:
 
 ## Raw Kubernetes manifest deployments
 
-- [x] **Kubernetes manifests**: deploy Kubernetes resources from raw YAML manifests.
+- [ ] **Kubernetes manifests**: planned, not supported yet.

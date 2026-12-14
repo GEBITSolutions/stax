@@ -17,6 +17,11 @@ import { resolveSourceVersions } from './resolveSourceVersion.js'
 import { validatePackerConfig } from './validatePackerConfig.js'
 import { validateGitHubPagesConfig } from './validateGitHubPagesConfig.js'
 import { validateStackFolder } from './validateStackFolder.js'
+import {
+  validateAnsibleConfig,
+  validateAnsibleLayerOverlap,
+  validateAnsibleSelection
+} from './validateAnsibleConfig.js'
 
 /**
  * The main function for the action.
@@ -44,6 +49,9 @@ export async function run(): Promise<void> {
     })
 
     const global_vars_JSON: string = core.getInput('global-vars', {
+      required: false
+    })
+    const keyVaultUrl: string = core.getInput('key-vault-url', {
       required: false
     })
 
@@ -173,11 +181,24 @@ export async function run(): Promise<void> {
     const merged = mergeDeployConfigDocuments(documents)
     deploy_config = merged.stacks
     external_repos = merged.externalRepos
+    for (const config of deploy_config) {
+      if (config.secret_backend === 'keyvault' && keyVaultUrl.trim() === '') {
+        throw new Error(
+          `Stack "${config.id}" uses secret_backend: keyvault but key-vault-url is not configured (set REPO_KEYSTORE_KEY_VAULT_URL).`
+        )
+      }
+    }
     validateGitHubPagesConfig(deploy_config, global_vars)
 
     for (const config of deploy_config) {
+      if (config.type !== 'packer' && config.hetzner?.token !== undefined) {
+        throw new Error(
+          `Stack "${config.id}" hetzner.token applies only to Packer build_target hetzner.`
+        )
+      }
       validatePackerConfig(config, (message) => core.warning(message))
       validateStackFolder(config)
+      validateAnsibleConfig(config)
     }
 
     deploy_config = convert_implicit_to_explicit_dependencies(deploy_config)
@@ -207,6 +228,7 @@ export async function run(): Promise<void> {
       deploy_config = apply_stack_filter(deploy_config, expanded_stack_filter)
       core.info(`Filtered deploy-config: ${JSON.stringify(deploy_config)}`)
     }
+    validateAnsibleSelection(deploy_config, global_vars)
 
     let layer_deployments: ITerraformLayerConfig[][] = []
 
@@ -246,6 +268,7 @@ export async function run(): Promise<void> {
     }
 
     layer_deployments = layer_deployments.filter((layer) => layer.length > 0)
+    validateAnsibleLayerOverlap(layer_deployments)
 
     const environment: string | undefined = global_vars['environment'] as
       string | undefined

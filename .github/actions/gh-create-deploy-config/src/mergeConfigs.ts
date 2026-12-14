@@ -1,7 +1,10 @@
 import {
+  CredentialMappings,
+  CredentialName,
   IDeployConfigDocument,
   IExternalRepos,
-  ITerraformConfig
+  ITerraformConfig,
+  SecretBackend
 } from './types.js'
 
 /**
@@ -20,6 +23,49 @@ function stableStringify(value: unknown): string {
       .join(',')}}`
   }
   return JSON.stringify(value)
+}
+
+function validateSecretBackend(
+  value: unknown,
+  source: string
+): asserts value is SecretBackend {
+  if (value !== 'keyvault' && value !== 'gh') {
+    throw new Error(`${source} must be 'keyvault' or 'gh'`)
+  }
+}
+
+const credentialNames = new Set<CredentialName>([
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'HCLOUD_TOKEN',
+  'INFRACOST_API_KEY',
+  'CI_GITHUB_PAT',
+  'CI_GITHUB_TOKEN_TERRAFORM',
+  'TF_PROVIDER_GH_OWNER'
+])
+
+function validateCredentials(value: unknown, source: string): void {
+  if (value === undefined) return
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${source} must be a mapping of credential references`)
+  }
+  for (const [name, reference] of Object.entries(value)) {
+    if (
+      !/^[A-Z][A-Z0-9_]*$/.test(name) ||
+      !credentialNames.has(name as CredentialName)
+    ) {
+      throw new Error(`${source}: credential name ${name} is not allowed`)
+    }
+    if (
+      typeof reference !== 'string' ||
+      !/^(secret_backend|gh)\.secret\.[A-Za-z0-9_]+$/.test(reference)
+    ) {
+      throw new Error(
+        `${source}.${name} must reference secret_backend.secret.<key> or gh.secret.<key>`
+      )
+    }
+  }
 }
 
 /**
@@ -45,10 +91,24 @@ export function mergeDeployConfigDocuments(docs: IDeployConfigDocument[]): {
 
   const externalRepos: IExternalRepos = {}
   const externalReposSource = new Map<string, string>()
+  let deploymentBackend: SecretBackend = 'gh'
+  const deploymentCredentials: CredentialMappings = {}
 
   for (const doc of docs) {
     const sourceFile = doc.sourceFile ?? '<unknown>'
     const docStacks = doc.stacks ?? []
+    if (doc.deployment?.secret_backend !== undefined) {
+      validateSecretBackend(
+        doc.deployment.secret_backend,
+        `${sourceFile}: deployment.secret_backend`
+      )
+      deploymentBackend = doc.deployment.secret_backend
+    }
+    validateCredentials(
+      doc.deployment?.credentials,
+      `${sourceFile}: deployment.credentials`
+    )
+    Object.assign(deploymentCredentials, doc.deployment?.credentials)
 
     for (const stack of docStacks) {
       const existingFile = idToFile.get(stack.id)
@@ -58,6 +118,16 @@ export function mergeDeployConfigDocuments(docs: IDeployConfigDocument[]): {
         )
       }
       idToFile.set(stack.id, sourceFile)
+      if (stack.secret_backend !== undefined) {
+        validateSecretBackend(
+          stack.secret_backend,
+          `${sourceFile}: stack "${stack.id}" secret_backend`
+        )
+      }
+      validateCredentials(
+        stack.credentials,
+        `${sourceFile}: stack "${stack.id}" credentials`
+      )
       stacks.push(stack)
     }
 
@@ -78,5 +148,16 @@ export function mergeDeployConfigDocuments(docs: IDeployConfigDocument[]): {
     }
   }
 
-  return { stacks, externalRepos }
+  return {
+    stacks: stacks.map((stack) => {
+      const { credentials: stackCredentials, ...stackFields } = stack
+      const credentials = { ...deploymentCredentials, ...stackCredentials }
+      return {
+        ...stackFields,
+        secret_backend: stack.secret_backend ?? deploymentBackend,
+        ...(Object.keys(credentials).length > 0 ? { credentials } : {})
+      }
+    }),
+    externalRepos
+  }
 }
