@@ -1,3 +1,26 @@
+## Release 1.17.0
+
+Merged PRs: 52, 91, 93, 97
+
+### 💥 Breaking Changes
+
+- Release preparation fails if the default branch advances beyond the release commit. Start a release run for the newer commit. ([#91](https://github.com/GEBITSolutions/stax/pull/91))
+- Callers of `a-wf-release-images.yml` or `release-sha` fail, and `superseded-pre-releases` output consumers lose version lists. Replace image promotion, remove `release-sha`, and obtain superseded versions separately. ([#93](https://github.com/GEBITSolutions/stax/pull/93))
+
+### Changes
+
+- Add `helm` stacks for OCI chart installation, upgrades, dry runs and release removal. ([#52](https://github.com/GEBITSolutions/stax/pull/52))
+- Add Helm values files, values documents and typed parameters with escaped dots and list indices. ([#52](https://github.com/GEBITSolutions/stax/pull/52))
+- Fix environment and custom repository secret resolution in stack workflows without a keystore. ([#52](https://github.com/GEBITSolutions/stax/pull/52))
+- Add `a-wf-release-images.yml` to promote GHCR images to release versions, including multi-platform images. ([#91](https://github.com/GEBITSolutions/stax/pull/91))
+- Add optional `sources` checks, `source-tag`, `release-sha` and `digests` output for image promotion. ([#91](https://github.com/GEBITSolutions/stax/pull/91))
+- Change `a-wf-release-prepare.yml` to require the release commit, with optional `release-sha` input. ([#91](https://github.com/GEBITSolutions/stax/pull/91))
+- Add `superseded-pre-releases` output to `a-wf-release-publish.yml`, listing replaced pre-release versions. ([#91](https://github.com/GEBITSolutions/stax/pull/91))
+- Remove container image promotion workflow `a-wf-release-images.yml`. ([#93](https://github.com/GEBITSolutions/stax/pull/93))
+- Remove `release-sha` from `a-wf-release-prepare.yml`. ([#93](https://github.com/GEBITSolutions/stax/pull/93))
+- Change release preparation to proceed when the default branch has advanced. ([#93](https://github.com/GEBITSolutions/stax/pull/93))
+- Remove `superseded-pre-releases` output from `a-wf-release-publish.yml`. ([#93](https://github.com/GEBITSolutions/stax/pull/93))
+
 ## Release 1.16.5
 
 Merged PRs: 92
