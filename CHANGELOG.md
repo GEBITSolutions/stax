@@ -1,3 +1,13 @@
+## Release 1.18.0
+
+Merged PRs: 95, 98
+
+### Changes
+
+- Add optional `helm-registry` input for private ACR/ECR charts during plan/apply, including local-state deployments. ([#95](https://github.com/GEBITSolutions/stax/pull/95), closes [#94](https://github.com/GEBITSolutions/stax/issues/94))
+- Add `HELM_REGISTRY` variable support in `a-wf-deploy-stack-terraform.yml` for plan and apply. ([#95](https://github.com/GEBITSolutions/stax/pull/95), closes [#94](https://github.com/GEBITSolutions/stax/issues/94))
+- Internal changes only. ([#98](https://github.com/GEBITSolutions/stax/pull/98))
+
 ## Release 1.17.0
 
 Merged PRs: 52, 91, 93, 97
