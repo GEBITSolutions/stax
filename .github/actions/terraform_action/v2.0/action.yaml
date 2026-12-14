@@ -439,9 +439,10 @@ runs:
         exit 1
       fi
 
+  # Also runs with local state when helm-registry-login needs the az session.
   - id: az-login
     name: az-login
-    if: (inputs.local-terraform-state != 'true' && inputs.cloud == 'azure')
+    if: ((inputs.local-terraform-state != 'true' || (inputs.helm-registry != '' && (inputs.plan == 'true' || inputs.apply == 'true'))) && inputs.cloud == 'azure')
     shell: bash
     run: |
       if [ "${{ inputs.oidc-enabled }}" = "true" ]; then
@@ -533,9 +534,10 @@ runs:
       fi
       echo "env-file=${env_file}" >> "$GITHUB_OUTPUT"
 
+  # Also runs with local state when helm-registry-login needs the credentials and AWS_REGION.
   - id: aws-login
     name: aws-login
-    if: (inputs.local-terraform-state != 'true' && inputs.cloud == 'aws')
+    if: ((inputs.local-terraform-state != 'true' || (inputs.helm-registry != '' && (inputs.plan == 'true' || inputs.apply == 'true'))) && inputs.cloud == 'aws')
     shell: bash
     env:
       ACTION_AWS_ACCESS_KEY_ID: ${{ inputs.AWS_ACCESS_KEY_ID }}
