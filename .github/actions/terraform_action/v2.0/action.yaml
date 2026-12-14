@@ -209,6 +209,11 @@ inputs:
     required: false
     description: "Default AWS region for the provider and STS calls."
     default: ""
+  helm-registry:
+    required: false
+    description: "OCI base of the Helm chart registry (e.g. oci://myacr.azurecr.io/charts). When set, the runner logs in
+      to its host before plan/apply: ACR on azure, ECR on aws."
+    default: ""
   checkov-skip-checks:
     required: false
     description: "Comma separated list of checkov checks to skip"
@@ -645,6 +650,31 @@ runs:
         if [ -n "${ACTION_AWS_ENDPOINTS_FILE}" ]; then source "${ACTION_AWS_ENDPOINTS_FILE}"; fi
         aws sts get-caller-identity
       fi
+
+  # The helm provider reads only the default registry config that `helm registry login` writes;
+  # it ignores HELM_REGISTRY_CONFIG, so that variable must stay unset.
+  - id: helm-registry-login
+    name: helm-registry-login
+    if: (inputs.helm-registry != '' && (inputs.plan == 'true' || inputs.apply == 'true'))
+    shell: bash
+    env:
+      ACTION_HELM_REGISTRY: ${{ inputs.helm-registry }}
+      ACTION_CLOUD: ${{ inputs.cloud }}
+    run: |
+      set -euo pipefail
+      host=${ACTION_HELM_REGISTRY#oci://}
+      host=${host%%/*}
+      case "$ACTION_CLOUD" in
+        azure)
+          az acr login -n "${host%%.*}" --expose-token --query accessToken -o tsv \
+            | helm registry login "$host" -u 00000000-0000-0000-0000-000000000000 --password-stdin
+          ;;
+        aws)
+          region=$(echo "$host" | sed -n 's/.*\.dkr\.ecr\.\([a-z0-9-]*\)\.amazonaws\.com$/\1/p')
+          aws ecr get-login-password --region "${region:-$AWS_REGION}" \
+            | helm registry login "$host" -u AWS --password-stdin
+          ;;
+      esac
 
   - name: Validate Backend State Config
     id: validate-env
