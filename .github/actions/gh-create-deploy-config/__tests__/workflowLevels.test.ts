@@ -66,11 +66,11 @@ describe('deployment level workflow capacity', () => {
     )
   })
 
-  it('uses secrets: inherit on stack child jobs (packer/ansible/terraform/script/sites)', () => {
+  it('uses secrets: inherit on stack child jobs (packer/ansible/terraform/script/helm/sites)', () => {
     const inheritCount = [
       ...deployStackWorkflow.matchAll(/^ {4}secrets: inherit$/gm)
     ].length
-    expect(inheritCount).toBe(7)
+    expect(inheritCount).toBe(8)
     expect(deployStackWorkflow).not.toMatch(
       /^ {6}HCLOUD_TOKEN: \$\{\{ secrets\.HCLOUD_TOKEN \}\}$/m
     )
