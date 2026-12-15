@@ -1,3 +1,13 @@
+## Release 1.19.0
+
+Merged PRs: 87, 99, 101
+
+### Changes
+
+- Fix `terraform init` and `tofu init` failures from transient provider download and registry errors. ([#87](https://github.com/GEBITSolutions/stax/pull/87))
+- Add secret-store tokens for private source and external repositories in Terraform and OpenTofu deployments. ([#99](https://github.com/GEBITSolutions/stax/pull/99))
+- Add per-repository `token: secret_backend.secret.KEY` mappings for private GitHub.com checkouts in Terraform/OpenTofu plan and apply. ([#101](https://github.com/GEBITSolutions/stax/pull/101))
+
 ## Release 1.18.0
 
 Merged PRs: 95, 98
