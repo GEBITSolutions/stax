@@ -75,3 +75,24 @@ These requirements apply to stack deployments. A state config, resolved with `co
 ## Stack conditions
 
 A stack's `if` string is evaluated whether or not a stack filter is supplied. For example, `if: "'{stage}' === 'prod'"` selects the stack only for the production stage. A false condition excludes the stack; if every selected stack is excluded, the deployment plan is empty.
+
+## Private external repositories
+
+An `externalRepos` entry names a repository that stacks use as their source (`source_repo`) or for files. A private repository needs a read token. `use_app_token: true` mints one from the release GitHub App when the repository belongs to the same organization as the calling repository. Otherwise set `token` to the name of a GitHub secret holding a read token.
+
+A workflow called from another organization receives only the secrets it declares, `secrets: inherit` does not cross organizations, and a calling job cannot select a GitHub Environment. `CI_GITHUB_PAT` is a declared name, and a stack can also resolve it from the secret store instead of GitHub. Set `token: CI_GITHUB_PAT` and map the credential to a Key Vault secret:
+
+```yaml
+deployment:
+  secret_backend: keyvault
+  credentials:
+    CI_GITHUB_PAT: secret_backend.secret.EXTERNAL_REPO_TOKEN
+
+externalRepos:
+  platform:
+    - repoURL: "github.com/example-org/platform.git"
+      targetRevision: main
+      token: CI_GITHUB_PAT
+```
+
+STAX first looks `token` up in the GitHub secrets passed to the workflow. If it is not there and the credential was resolved from the secret store, the resolved value is used. This applies to OpenTofu and Terraform stacks. A missing mapped secret fails the deployment before the checkout. `targetRevision` must be a branch or a tag: external repositories are cloned with `git clone --branch`, which does not accept a commit SHA.

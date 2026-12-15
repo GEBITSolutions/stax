@@ -81,7 +81,7 @@
       "properties": {
         "repoURL": { "description": "Git URL, e.g. github.com/<org>/<repo>.git.", "type": "string", "minLength": 1 },
         "targetRevision": { "description": "Default branch, tag or commit.", "type": "string", "minLength": 1 },
-        "token": { "description": "Name of the GitHub secret holding a read token.", "type": "string", "minLength": 1 },
+        "token": { "description": "Name of the GitHub secret holding a read token. CI_GITHUB_PAT can instead be mapped to a secret store reference with credentials.", "type": "string", "minLength": 1 },
         "use_app_token": { "description": "Use the GitHub App token; only works for repositories in the caller's org.", "type": "boolean" }
       },
       "required": ["repoURL", "targetRevision"]

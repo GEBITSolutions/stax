@@ -272,7 +272,7 @@ jobs:
       id: resolve-credentials
       uses: ./.github/actions/gh-resolve-credentials
       with:
-        required: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,INFRACOST_API_KEY,CI_GITHUB_TOKEN_TERRAFORM
+        required: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,INFRACOST_API_KEY,CI_GITHUB_TOKEN_TERRAFORM,CI_GITHUB_PAT
         credentials: ${{ toJson(fromJson(inputs.data)['credentials'] || fromJson('{}')) }}
         secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         environment: ${{ env.ENVIRONMENT }}
@@ -308,6 +308,8 @@ jobs:
     - id: source-repo
       name: Determine source repository and token
       shell: bash
+      env:
+        RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
       run: |
         if [[ $(echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | wc -l) -gt 0 ]]; then
           echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | while read -r repo; do
@@ -328,6 +330,9 @@ jobs:
               fi
               if [[ -z "$token_value" && -n "$token" ]]; then
                 token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+              fi
+              if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
+                token_value="${!token}"
               fi
 
               echo "Repo Org/Name: $repoOrg/$repoName"
@@ -351,6 +356,8 @@ jobs:
 
     - id: checkout-ext-repos
       shell: bash
+      env:
+        RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
       run: |
         git --version
         mkdir -p externalRepos
@@ -376,6 +383,9 @@ jobs:
             fi
             if [[ -z "$token_value" && -n "$token" ]]; then
               token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+            fi
+            if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
+              token_value="${!token}"
             fi
 
 
@@ -610,7 +620,7 @@ jobs:
       id: resolve-credentials
       uses: ./.github/actions/gh-resolve-credentials
       with:
-        required: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,INFRACOST_API_KEY,CI_GITHUB_TOKEN_TERRAFORM
+        required: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,INFRACOST_API_KEY,CI_GITHUB_TOKEN_TERRAFORM,CI_GITHUB_PAT
         credentials: ${{ toJson(fromJson(inputs.data)['credentials'] || fromJson('{}')) }}
         secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         environment: ${{ env.ENVIRONMENT }}
@@ -628,6 +638,8 @@ jobs:
     - id: source-repo
       name: Determine source repository and token
       shell: bash
+      env:
+        RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
       run: |
         if [[ $(echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | wc -l) -gt 0 ]]; then
           echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | while read -r repo; do
@@ -648,6 +660,9 @@ jobs:
               fi
               if [[ -z "$token_value" && -n "$token" ]]; then
                 token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+              fi
+              if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
+                token_value="${!token}"
               fi
 
               echo "Repo Org/Name: $repoOrg/$repoName"
@@ -671,6 +686,8 @@ jobs:
 
     - id: checkout-ext-repos
       shell: bash
+      env:
+        RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
       run: |
         git --version
         mkdir -p externalRepos
@@ -696,6 +713,9 @@ jobs:
             fi
             if [[ -z "$token_value" && -n "$token" ]]; then
               token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+            fi
+            if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
+              token_value="${!token}"
             fi
 
 
