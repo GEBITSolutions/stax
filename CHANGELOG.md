@@ -1,3 +1,15 @@
+## Release 1.19.1
+
+Merged PRs: 102
+
+### 💥 Breaking Changes
+
+- Terraform and OpenTofu stacks with `upload_plan_artifact: false` no longer publish plan-derived reports or full plan summaries. Set `upload_plan_artifact: true` to retain those outputs. ([#102](https://github.com/GEBITSolutions/stax/pull/102))
+
+### Changes
+
+- Fix `upload_plan_artifact: false` to suppress plan text, full plan summaries, raw Checkov reports, and cost reports. ([#102](https://github.com/GEBITSolutions/stax/pull/102))
+
 ## Release 1.19.0
 
 Merged PRs: 87, 99, 101
