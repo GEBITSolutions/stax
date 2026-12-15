@@ -80,8 +80,8 @@
       "type": "object",
       "properties": {
         "repoURL": { "description": "Git URL, e.g. github.com/<org>/<repo>.git.", "type": "string", "minLength": 1 },
-        "targetRevision": { "description": "Default branch, tag or commit.", "type": "string", "minLength": 1 },
-        "token": { "description": "Name of the GitHub secret holding a read token. CI_GITHUB_PAT can instead be mapped to a secret store reference with credentials.", "type": "string", "minLength": 1 },
+        "targetRevision": { "description": "Revision of the external repository. For Terraform and OpenTofu, the separate externalRepos clone requires a branch or tag, not a commit SHA; source_version controls the stack source checkout.", "type": "string", "minLength": 1 },
+        "token": { "description": "Name of the GitHub secret holding a read token. In Terraform and OpenTofu plan and apply, STAX uses an eligible GitHub App token first, then this GitHub secret, then the resolved credential of the same name if available. Map CI_GITHUB_PAT under credentials to use a secret backend.", "type": "string", "minLength": 1 },
         "use_app_token": { "description": "Use the GitHub App token; only works for repositories in the caller's org.", "type": "boolean" }
       },
       "required": ["repoURL", "targetRevision"]
@@ -137,7 +137,7 @@
           "x-stax-types": ["terraform", "opentofu", "packer", "swa-site-deploy", "swa-docs-site-deploy", "s3-site-deploy", "script", "bizep", "github-pages-site-deploy", "helm"]
         },
         "source_version": {
-          "description": "Branch, tag or commit; overrides the alias targetRevision.",
+          "description": "Branch, tag or commit for the stack source checkout. Terraform and OpenTofu default to the calling workflow's commit SHA; this field does not change the separate externalRepos clone's targetRevision.",
           "type": "string",
           "examples": ["main"],
           "x-stax-types": ["terraform", "opentofu", "packer", "swa-site-deploy", "swa-docs-site-deploy", "s3-site-deploy", "script", "bizep", "github-pages-site-deploy", "helm"]

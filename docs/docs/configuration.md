@@ -76,23 +76,42 @@ These requirements apply to stack deployments. A state config, resolved with `co
 
 A stack's `if` string is evaluated whether or not a stack filter is supplied. For example, `if: "'{stage}' === 'prod'"` selects the stack only for the production stage. A false condition excludes the stack; if every selected stack is excluded, the deployment plan is empty.
 
-## Private external repositories
+## Use a private repository from a Terraform or OpenTofu stack
 
-An `externalRepos` entry names a repository that stacks use as their source (`source_repo`) or for files. A private repository needs a read token. `use_app_token: true` mints one from the release GitHub App when the repository belongs to the same organization as the calling repository. Otherwise set `token` to the name of a GitHub secret holding a read token.
+Add the repository under `externalRepos` and set the stack's `source_repo` to its alias. If you cannot use a GitHub App token or pass a GitHub secret to the reusable workflow, configure a Key Vault credential as a fallback for both plan and apply. This can help with cross-organization calls, where `secrets: inherit` is not available.
 
-A workflow called from another organization receives only the secrets it declares, `secrets: inherit` does not cross organizations, and a calling job cannot select a GitHub Environment. `CI_GITHUB_PAT` is a declared name, and a stack can also resolve it from the secret store instead of GitHub. Set `token: CI_GITHUB_PAT` and map the credential to a Key Vault secret:
+1. Set the GitHub variable `REPO_KEYSTORE_KEY_VAULT_URL` to the vault URL. Store a token with read access to the private repository and grant the workflow's Key Vault identity permission to read the secret. For the reference `EXTERNAL_REPO_TOKEN` below, STAX looks up `<environment>---external-repo-token`, with the GitHub Environment name lowercased and any underscores or dots replaced by hyphens.
+2. Merge this snippet into your selected deploy config. Keep your existing `deployment` settings and any unrelated repositories and stacks.
 
-```yaml
-deployment:
-  secret_backend: keyvault
-  credentials:
-    CI_GITHUB_PAT: secret_backend.secret.EXTERNAL_REPO_TOKEN
+    ```yaml
+    externalRepos:
+      platform:
+        - repoURL: github.com/example-org/platform.git
+          targetRevision: main
+          token: CI_GITHUB_PAT
+    stacks:
+      - id: network
+        type: opentofu
+        folder: network
+        source_repo: platform
+        source_version: main
+        secret_backend: keyvault
+        credentials:
+          CI_GITHUB_PAT: secret_backend.secret.EXTERNAL_REPO_TOKEN
+    ```
 
-externalRepos:
-  platform:
-    - repoURL: "github.com/example-org/platform.git"
-      targetRevision: main
-      token: CI_GITHUB_PAT
-```
+3. Run a [dry run](running-a-deployment.md#dry-runs) for `network` in the intended environment. Confirm that credential resolution, source checkout, and the external repository clone succeed, and that the stack reaches planning. To verify the Key Vault fallback itself, run without an eligible App token or a GitHub secret named `CI_GITHUB_PAT` available to the job.
 
-STAX first looks `token` up in the GitHub secrets passed to the workflow. If it is not there and the credential was resolved from the secret store, the resolved value is used. This applies to OpenTofu and Terraform stacks. A missing mapped secret fails the deployment before the checkout. `targetRevision` must be a branch or a tag: external repositories are cloned with `git clone --branch`, which does not accept a commit SHA.
+`source_version` selects the revision for the stack source checkout. If omitted, Terraform and OpenTofu use the calling workflow's commit SHA, not `targetRevision`. Set it explicitly for a stack hosted in another repository. `targetRevision` selects the revision for the separate clone under `externalRepos/`. For Terraform and OpenTofu, this clone accepts a branch or tag, not a commit SHA.
+
+### Token selection and credential resolution
+
+For the source checkout and the external repository clone, Terraform and OpenTofu select the first available token in this order:
+
+1. The release GitHub App token, if `use_app_token: true` and the target repository is in the caller's organization.
+2. The GitHub secret named by `token` (here, `CI_GITHUB_PAT`), if available to the job.
+3. The already resolved credential with that same name.
+
+STAX resolves configured credential mappings **before** checkout. If a mapped secret cannot be read, the job fails at **Resolve credentials**, even if a GitHub secret of the same name is available. The example maps `CI_GITHUB_PAT` only for `network`. To share the mapping as a default, put it under `deployment.credentials` and set `deployment.secret_backend: keyvault` or select that backend on each stack that uses it. Stack-level mappings override deployment defaults by name.
+
+If **Resolve credentials** fails, check the vault URL, the environment-prefixed secret name, and the identity's permission to read it. If checkout or clone fails after credentials resolve, check that the selected token can read the repository and that the relevant `source_version` or `targetRevision` exists.
