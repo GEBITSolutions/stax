@@ -8,6 +8,10 @@ import {
 function readInputs(): ResolverInputs {
   return {
     required: core.getInput('required', { required: true }),
+    externalRepos: core.getInput('external-repos'),
+    githubServerUrl: process.env.GITHUB_SERVER_URL,
+    repositoryOwner: process.env.GITHUB_REPOSITORY_OWNER,
+    appTokenAvailable: core.getInput('app-token-available') === 'true',
     credentials: core.getInput('credentials'),
     secretBackend: core.getInput('secret-backend') || 'gh',
     environment: core.getInput('environment'),

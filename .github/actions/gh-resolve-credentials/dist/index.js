@@ -67920,6 +67920,68 @@ function createVaultReader(inputs, createVault) {
         throw new CredentialResolutionError('Key Vault client initialization failed for mapped credentials');
     }
 }
+async function resolveExternalRepoTokens(inputs, getVault, mask) {
+    const tokens = new Map();
+    const raw = inputs.externalRepos?.trim();
+    if (!raw || raw === '[]')
+        return tokens;
+    const repos = parseObject(raw, 'external-repos');
+    for (const [alias, entries] of Object.entries(repos)) {
+        if (!Array.isArray(entries))
+            continue;
+        const entry = entries[0];
+        if (!entry || typeof entry !== 'object' || !('token' in entry))
+            continue;
+        const { token } = entry;
+        if (typeof token !== 'string' ||
+            !token.startsWith('secret_backend.secret.'))
+            continue;
+        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(alias) || alias !== alias.trim()) {
+            throw new CredentialResolutionError('External repository alias is invalid for a Key Vault token');
+        }
+        const label = `External repository ${alias}`;
+        const url = 'repoURL' in entry ? entry.repoURL : undefined;
+        const repo = typeof url === 'string'
+            ? /^(?:https:\/\/github\.com\/|github\.com\/|git@github\.com:)([A-Za-z0-9-]+)\/([A-Za-z0-9_][A-Za-z0-9_.-]*)$/.exec(url)
+            : null;
+        if (inputs.githubServerUrl !== 'https://github.com' ||
+            !repo ||
+            repo[0] !== url) {
+            throw new CredentialResolutionError(`${label}: Key Vault tokens require a github.com checkout destination and runner context`);
+        }
+        if ('use_app_token' in entry &&
+            entry.use_app_token === true &&
+            repo[1] === inputs.repositoryOwner &&
+            inputs.appTokenAvailable)
+            continue;
+        const ref = REFERENCE.exec(token);
+        if (!ref || ref[0] !== token) {
+            throw new CredentialResolutionError(`${label}: invalid Key Vault token reference`);
+        }
+        if (inputs.secretBackend !== 'keyvault') {
+            throw new CredentialResolutionError(`${label}: token reference requires secret_backend: keyvault`);
+        }
+        const vault = getVault();
+        let value;
+        try {
+            value = await vault.getSecret(ref[2]);
+        }
+        catch (error) {
+            const reason = error instanceof KeyVaultReadError && error.missing
+                ? 'is missing'
+                : 'could not be read';
+            throw new CredentialResolutionError(`${label}: Key Vault token ${reason}`);
+        }
+        if (!value)
+            throw new CredentialResolutionError(`${label}: Key Vault token is missing`);
+        if (!/^[A-Za-z0-9_-]+$/.test(value) || value !== value.trim()) {
+            throw new CredentialResolutionError(`${label}: Key Vault value is not a valid GitHub token`);
+        }
+        mask(value);
+        tokens.set(alias, value);
+    }
+    return tokens;
+}
 async function resolveCredentials({ inputs, actionCore = core$1, createVault = vaultFactory }) {
     const credentials = parseObject(inputs.credentials, 'credentials');
     const secrets = parseObject(inputs.ghSecrets, 'gh-secrets');
@@ -67952,6 +68014,8 @@ async function resolveCredentials({ inputs, actionCore = core$1, createVault = v
     }
     const resolved = [];
     let vault;
+    const getVault = () => (vault ??= createVaultReader(inputs, createVault));
+    const repoTokens = await resolveExternalRepoTokens(inputs, getVault, actionCore.setSecret);
     for (const name of required) {
         const reference = credentials[name];
         if (reference === undefined)
@@ -67968,7 +68032,7 @@ async function resolveCredentials({ inputs, actionCore = core$1, createVault = v
         }
         else {
             const secretName = convertKey(key, inputs.environment);
-            vault ??= createVaultReader(inputs, createVault);
+            const vault = getVault();
             try {
                 value = await vault.getSecret(key);
             }
@@ -67986,6 +68050,9 @@ async function resolveCredentials({ inputs, actionCore = core$1, createVault = v
         actionCore.exportVariable(name, value);
         resolved.push(name);
     }
+    if (repoTokens.size) {
+        actionCore.setOutput('external-repo-tokens', JSON.stringify(Object.fromEntries(repoTokens)));
+    }
     actionCore.setOutput('resolved', JSON.stringify(resolved));
     return resolved;
 }
@@ -67993,6 +68060,10 @@ async function resolveCredentials({ inputs, actionCore = core$1, createVault = v
 function readInputs() {
     return {
         required: coreExports.getInput('required', { required: true }),
+        externalRepos: coreExports.getInput('external-repos'),
+        githubServerUrl: process.env.GITHUB_SERVER_URL,
+        repositoryOwner: process.env.GITHUB_REPOSITORY_OWNER,
+        appTokenAvailable: coreExports.getInput('app-token-available') === 'true',
         credentials: coreExports.getInput('credentials'),
         secretBackend: coreExports.getInput('secret-backend') || 'gh',
         environment: coreExports.getInput('environment'),

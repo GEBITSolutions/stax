@@ -115,3 +115,27 @@ For the source checkout and the external repository clone, Terraform and OpenTof
 STAX resolves configured credential mappings **before** checkout. If a mapped secret cannot be read, the job fails at **Resolve credentials**, even if a GitHub secret of the same name is available. The example maps `CI_GITHUB_PAT` only for `network`. To share the mapping as a default, put it under `deployment.credentials` and set `deployment.secret_backend: keyvault` or select that backend on each stack that uses it. Stack-level mappings override deployment defaults by name.
 
 If **Resolve credentials** fails, check the vault URL, the environment-prefixed secret name, and the identity's permission to read it. If checkout or clone fails after credentials resolve, check that the selected token can read the repository and that the relevant `source_version` or `targetRevision` exists.
+
+
+### Use a different Key Vault token for each repository
+
+For Terraform and OpenTofu on GitHub.com, set `token` to `secret_backend.secret.<KEY>` on each external repository. Set the effective `secret_backend` to `keyvault` for the stack jobs. No `credentials` mapping or GitHub Actions secret is needed:
+
+```yaml
+deployment:
+  secret_backend: keyvault
+
+externalRepos:
+  network:
+    - repoURL: github.com/example-org/network-stacks.git
+      targetRevision: main
+      token: secret_backend.secret.NETWORK_REPO_TOKEN
+  platform:
+    - repoURL: github.com/another-org/platform-stacks.git
+      targetRevision: main
+      token: secret_backend.secret.PLATFORM_REPO_TOKEN
+```
+
+In the `dev` GitHub Environment, the example reads `dev---network-repo-token` and `dev---platform-repo-token`. Give each token read access only to the repository it serves. The workflow identity needs permission to read the secrets, and OIDC callers need `id-token: write`. Only let trusted workflow refs use that identity.
+
+An eligible App token still takes precedence if requested. Otherwise a missing or unreadable referenced token stops the job before checkout, with no fallback to another credential. Both plan and apply use these references for `source_repo` and for clones under `externalRepos/`. This does not authenticate Terraform module downloads during `init`.
