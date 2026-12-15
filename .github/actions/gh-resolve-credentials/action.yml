@@ -2,6 +2,13 @@
 name: Resolve deployment credentials
 description: Resolve mapped deployment credentials from GitHub secrets or Azure Key Vault.
 inputs:
+  external-repos:
+    description: Optional external repository metadata containing Key Vault checkout references.
+    required: false
+  app-token-available:
+    description: Whether an installation token was minted for eligible external repositories.
+    required: false
+    default: "false"
   required:
     description: Comma-separated environment variable names required by this job.
     required: true
@@ -50,6 +57,8 @@ inputs:
     required: false
     default: 'false'
 outputs:
+  external-repo-tokens:
+    description: Masked checkout tokens by repository alias. Use only in steps of the same job.
   resolved:
     description: JSON array of credential names resolved and exported (never secret values).
 runs:

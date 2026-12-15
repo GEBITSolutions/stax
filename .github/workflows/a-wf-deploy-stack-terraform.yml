@@ -229,6 +229,8 @@ jobs:
     - name: Resolve App Token Scope
       id: token-scope
       shell: bash
+      env:
+        EXTERNAL_REPOS: ${{ inputs.external-repos || '[]' }}
       run: |
         repositories="${GITHUB_REPOSITORY#*/}"
         add_repo() {
@@ -246,7 +248,7 @@ jobs:
           if [[ "${repo_ref%%/*}" == "$GITHUB_REPOSITORY_OWNER" && "${repo_ref#*/}" != "$repo_ref" ]]; then
             add_repo "${repo_ref#*/}"
           fi
-        done < <(echo '${{ inputs.external-repos || '[]' }}' | jq -r '. | to_entries[]? | .value[0]?.repoURL // empty')
+        done < <(jq -r '. | to_entries[]? | .value[0]?.repoURL // empty' <<< "$EXTERNAL_REPOS")
         echo "repositories=${repositories}" >> "$GITHUB_OUTPUT"
 
     - name: Generate GitHub App Token
@@ -274,6 +276,8 @@ jobs:
       with:
         required: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,INFRACOST_API_KEY,CI_GITHUB_TOKEN_TERRAFORM,CI_GITHUB_PAT
         credentials: ${{ toJson(fromJson(inputs.data)['credentials'] || fromJson('{}')) }}
+        external-repos: ${{ inputs.external-repos }}
+        app-token-available: ${{ steps.app-token.outputs.token != '' }}
         secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         environment: ${{ env.ENVIRONMENT }}
         gh-secrets: ${{ toJson(secrets) }}
@@ -299,7 +303,9 @@ jobs:
 
     - id: debug
       name: Debug external-repos
-      run: echo 'external-repos=${{ inputs.external-repos }}'
+      env:
+        EXTERNAL_REPOS: ${{ inputs.external-repos }}
+      run: printf 'external-repos=%s\n' "$EXTERNAL_REPOS"
       shell: bash
 
       # This is a ugly way to do it. Usualy i would love to do it in a more elegant way, but honestly this
@@ -309,27 +315,40 @@ jobs:
       name: Determine source repository and token
       shell: bash
       env:
+        STACK_REPOSITORY: ${{ inputs.stack-repository }}
         RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
+        EXTERNAL_REPOS: ${{ inputs.external-repos || '[]' }}
+        EXTERNAL_REPO_TOKENS: ${{ steps.resolve-credentials.outputs.external-repo-tokens || '{}' }}
+        ALL_SECRETS: ${{ toJSON(secrets) }}
+        APP_TOKEN: ${{ steps.app-token.outputs.token }}
       run: |
-        if [[ $(echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | wc -l) -gt 0 ]]; then
-          echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | while read -r repo; do
+        if [[ $(printf '%s\n' "$EXTERNAL_REPOS" | jq -c '. | to_entries[]' | wc -l) -gt 0 ]]; then
+          printf '%s\n' "$EXTERNAL_REPOS" | jq -c '. | to_entries[]' | while read -r repo; do
             repo_key=$(echo "$repo" | jq -r '.key')
             repoURL=$(echo "$repo" | jq -r '.value[0].repoURL')
             repoName=$(basename "$repoURL" .git)
             repoOrg=$(echo "$repoURL" | sed -E 's|.*github\.com[:/]([^/]+)/.*|\1|')
-            echo "Checking Repo ID: $repo_key against source repo: ${{ inputs.stack-repository }}"
+            echo "Checking Repo ID: $repo_key against source repo: ${STACK_REPOSITORY}"
 
-            if [[ "$repo_key" == "${{ inputs.stack-repository }}" ]]; then
+            if [[ "$repo_key" == "${STACK_REPOSITORY}" ]]; then
               echo "Found matching repo: $repoOrg/$repoName, getting token..."
               use_app_token=$(echo "$repo" | jq -r '.value[0].use_app_token // false')
               token=$(echo "$repo" | jq -r '.value[0].token // empty')
 
               token_value=""
               if [[ "$use_app_token" == "true" && "$repoOrg" == "$GITHUB_REPOSITORY_OWNER" ]]; then
-                token_value="${{ steps.app-token.outputs.token }}"
+                token_value="$APP_TOKEN"
+              fi
+              vault_token=$(jq -r --arg alias "$repo_key" '.[$alias] // empty' <<< "$EXTERNAL_REPO_TOKENS")
+              if [[ -z "$token_value" && -n "$vault_token" ]]; then
+                token_value="$vault_token"
+              fi
+              if [[ -z "$token_value" && "$token" == secret_backend.secret.* ]]; then
+                printf 'External repository %s: token was not resolved\n' "$repo_key" >&2
+                exit 1
               fi
               if [[ -z "$token_value" && -n "$token" ]]; then
-                token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+                token_value=$(echo "$ALL_SECRETS" | jq --arg token "$token" -r '.[$token]')
               fi
               if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
                 token_value="${!token}"
@@ -339,6 +358,9 @@ jobs:
               echo "stack-repository=$repoOrg/$repoName" >> "$GITHUB_OUTPUT"
               if [[ -n "$token_value" && "$token_value" != "null" ]]; then
                 echo "stack-repository-token=$token_value" >> "$GITHUB_OUTPUT"
+                if [[ -n "$vault_token" ]]; then
+                  echo "keystore-token=true" >> "$GITHUB_OUTPUT"
+                fi
               fi
               break
             fi
@@ -352,18 +374,23 @@ jobs:
         repository: ${{ steps.source-repo.outputs.stack-repository || github.repository }}
         ref: ${{ inputs.stack-repository-version || github.sha }}
         token: ${{ steps.source-repo.outputs.stack-repository-token || github.token }}
+        persist-credentials: ${{ steps.source-repo.outputs.keystore-token != 'true' }}
         clean: false
 
     - id: checkout-ext-repos
       shell: bash
       env:
         RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
+        EXTERNAL_REPOS: ${{ inputs.external-repos || '[]' }}
+        EXTERNAL_REPO_TOKENS: ${{ steps.resolve-credentials.outputs.external-repo-tokens || '{}' }}
+        ALL_SECRETS: ${{ toJSON(secrets) }}
+        APP_TOKEN: ${{ steps.app-token.outputs.token }}
       run: |
         git --version
         mkdir -p externalRepos
         cd externalRepos
         ext_repo_exists=false
-        external_repos='${{ inputs.external-repos || '[]' }}'
+        external_repos="$EXTERNAL_REPOS"
         repo_count=$(echo "$external_repos" | jq -r 'if type == "object" then (to_entries | length) else 0 end' 2>/dev/null || echo 0)
 
         if [[ "$repo_count" -gt 0 ]]; then
@@ -379,10 +406,18 @@ jobs:
 
             token_value=""
             if [[ "$use_app_token" == "true" && "$repoOrg" == "$GITHUB_REPOSITORY_OWNER" ]]; then
-              token_value="${{ steps.app-token.outputs.token }}"
+              token_value="$APP_TOKEN"
+            fi
+            vault_token=$(jq -r --arg alias "$name" '.[$alias] // empty' <<< "$EXTERNAL_REPO_TOKENS")
+            if [[ -z "$token_value" && -n "$vault_token" ]]; then
+              token_value="$vault_token"
+            fi
+            if [[ -z "$token_value" && "$token" == secret_backend.secret.* ]]; then
+              printf 'External repository %s: token was not resolved\n' "$name" >&2
+              exit 1
             fi
             if [[ -z "$token_value" && -n "$token" ]]; then
-              token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+              token_value=$(echo "$ALL_SECRETS" | jq --arg token "$token" -r '.[$token]')
             fi
             if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
               token_value="${!token}"
@@ -399,7 +434,14 @@ jobs:
             fi
             repo_url_no_scheme="${repo_url_no_scheme%.git}.git"
 
-            if [[ -n "$token_value" && "$token_value" != "null" ]]; then
+            if [[ -n "$vault_token" ]]; then
+              authorization="Basic $(printf 'x-access-token:%s' "$vault_token" | base64 | tr -d '\n')"
+              printf '::add-mask::%s\n' "$authorization"
+              STAX_CHECKOUT_AUTHORIZATION="Authorization: $authorization" git \
+                --config-env="http.https://${repo_url_no_scheme}.extraHeader=STAX_CHECKOUT_AUTHORIZATION" \
+                -c http.followRedirects=false clone --single-branch --branch "$targetRevision" \
+                -- "https://${repo_url_no_scheme}" "$name"
+            elif [[ -n "$token_value" && "$token_value" != "null" ]]; then
               git clone --single-branch --branch "${targetRevision}" "https://x-access-token:${token_value}@${repo_url_no_scheme}" "${name}"
             else
               git clone --single-branch --branch "${targetRevision}" "https://${repo_url_no_scheme}" "${name}"
@@ -574,6 +616,8 @@ jobs:
     - name: Resolve App Token Scope
       id: token-scope
       shell: bash
+      env:
+        EXTERNAL_REPOS: ${{ inputs.external-repos || '[]' }}
       run: |
         repositories="${GITHUB_REPOSITORY#*/}"
         add_repo() {
@@ -591,7 +635,7 @@ jobs:
           if [[ "${repo_ref%%/*}" == "$GITHUB_REPOSITORY_OWNER" && "${repo_ref#*/}" != "$repo_ref" ]]; then
             add_repo "${repo_ref#*/}"
           fi
-        done < <(echo '${{ inputs.external-repos || '[]' }}' | jq -r '. | to_entries[]? | .value[0]?.repoURL // empty')
+        done < <(jq -r '. | to_entries[]? | .value[0]?.repoURL // empty' <<< "$EXTERNAL_REPOS")
         echo "repositories=${repositories}" >> "$GITHUB_OUTPUT"
 
     - name: Generate GitHub App Token
@@ -622,6 +666,8 @@ jobs:
       with:
         required: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,INFRACOST_API_KEY,CI_GITHUB_TOKEN_TERRAFORM,CI_GITHUB_PAT
         credentials: ${{ toJson(fromJson(inputs.data)['credentials'] || fromJson('{}')) }}
+        external-repos: ${{ inputs.external-repos }}
+        app-token-available: ${{ steps.app-token.outputs.token != '' }}
         secret-backend: ${{ fromJson(inputs.data)['secret_backend'] || 'gh' }}
         environment: ${{ env.ENVIRONMENT }}
         gh-secrets: ${{ toJson(secrets) }}
@@ -639,27 +685,40 @@ jobs:
       name: Determine source repository and token
       shell: bash
       env:
+        STACK_REPOSITORY: ${{ inputs.stack-repository }}
         RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
+        EXTERNAL_REPOS: ${{ inputs.external-repos || '[]' }}
+        EXTERNAL_REPO_TOKENS: ${{ steps.resolve-credentials.outputs.external-repo-tokens || '{}' }}
+        ALL_SECRETS: ${{ toJSON(secrets) }}
+        APP_TOKEN: ${{ steps.app-token.outputs.token }}
       run: |
-        if [[ $(echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | wc -l) -gt 0 ]]; then
-          echo '${{ inputs.external-repos }}' | jq -c '. | to_entries[]' | while read -r repo; do
+        if [[ $(printf '%s\n' "$EXTERNAL_REPOS" | jq -c '. | to_entries[]' | wc -l) -gt 0 ]]; then
+          printf '%s\n' "$EXTERNAL_REPOS" | jq -c '. | to_entries[]' | while read -r repo; do
             repo_key=$(echo "$repo" | jq -r '.key')
             repoURL=$(echo "$repo" | jq -r '.value[0].repoURL')
             repoName=$(basename "$repoURL" .git)
             repoOrg=$(echo "$repoURL" | sed -E 's|.*github\.com[:/]([^/]+)/.*|\1|')
-            echo "Checking Repo ID: $repo_key against target repo: ${{ inputs.stack-repository }}"
+            echo "Checking Repo ID: $repo_key against target repo: ${STACK_REPOSITORY}"
 
-            if [[ "$repo_key" == "${{ inputs.stack-repository }}" ]]; then
+            if [[ "$repo_key" == "${STACK_REPOSITORY}" ]]; then
               echo "Found matching repo: $repoOrg/$repoName, getting token..."
               use_app_token=$(echo "$repo" | jq -r '.value[0].use_app_token // false')
               token=$(echo "$repo" | jq -r '.value[0].token // empty')
 
               token_value=""
               if [[ "$use_app_token" == "true" && "$repoOrg" == "$GITHUB_REPOSITORY_OWNER" ]]; then
-                token_value="${{ steps.app-token.outputs.token }}"
+                token_value="$APP_TOKEN"
+              fi
+              vault_token=$(jq -r --arg alias "$repo_key" '.[$alias] // empty' <<< "$EXTERNAL_REPO_TOKENS")
+              if [[ -z "$token_value" && -n "$vault_token" ]]; then
+                token_value="$vault_token"
+              fi
+              if [[ -z "$token_value" && "$token" == secret_backend.secret.* ]]; then
+                printf 'External repository %s: token was not resolved\n' "$repo_key" >&2
+                exit 1
               fi
               if [[ -z "$token_value" && -n "$token" ]]; then
-                token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+                token_value=$(echo "$ALL_SECRETS" | jq --arg token "$token" -r '.[$token]')
               fi
               if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
                 token_value="${!token}"
@@ -669,6 +728,9 @@ jobs:
               echo "stack-repository=$repoOrg/$repoName" >> "$GITHUB_OUTPUT"
               if [[ -n "$token_value" && "$token_value" != "null" ]]; then
                 echo "stack-repository-token=$token_value" >> "$GITHUB_OUTPUT"
+                if [[ -n "$vault_token" ]]; then
+                  echo "keystore-token=true" >> "$GITHUB_OUTPUT"
+                fi
               fi
               break
             fi
@@ -682,18 +744,23 @@ jobs:
         repository: ${{ steps.source-repo.outputs.stack-repository || github.repository }}
         ref: ${{ inputs.stack-repository-version || github.sha }}
         token: ${{ steps.source-repo.outputs.stack-repository-token || github.token }}
+        persist-credentials: ${{ steps.source-repo.outputs.keystore-token != 'true' }}
         clean: false
 
     - id: checkout-ext-repos
       shell: bash
       env:
         RESOLVED_CREDENTIALS: ${{ steps.resolve-credentials.outputs.resolved || '[]' }}
+        EXTERNAL_REPOS: ${{ inputs.external-repos || '[]' }}
+        EXTERNAL_REPO_TOKENS: ${{ steps.resolve-credentials.outputs.external-repo-tokens || '{}' }}
+        ALL_SECRETS: ${{ toJSON(secrets) }}
+        APP_TOKEN: ${{ steps.app-token.outputs.token }}
       run: |
         git --version
         mkdir -p externalRepos
         cd externalRepos
         ext_repo_exists=false
-        external_repos='${{ inputs.external-repos || '[]' }}'
+        external_repos="$EXTERNAL_REPOS"
         repo_count=$(echo "$external_repos" | jq -r 'if type == "object" then (to_entries | length) else 0 end' 2>/dev/null || echo 0)
 
         if [[ "$repo_count" -gt 0 ]]; then
@@ -709,10 +776,18 @@ jobs:
 
             token_value=""
             if [[ "$use_app_token" == "true" && "$repoOrg" == "$GITHUB_REPOSITORY_OWNER" ]]; then
-              token_value="${{ steps.app-token.outputs.token }}"
+              token_value="$APP_TOKEN"
+            fi
+            vault_token=$(jq -r --arg alias "$name" '.[$alias] // empty' <<< "$EXTERNAL_REPO_TOKENS")
+            if [[ -z "$token_value" && -n "$vault_token" ]]; then
+              token_value="$vault_token"
+            fi
+            if [[ -z "$token_value" && "$token" == secret_backend.secret.* ]]; then
+              printf 'External repository %s: token was not resolved\n' "$name" >&2
+              exit 1
             fi
             if [[ -z "$token_value" && -n "$token" ]]; then
-              token_value=$(echo '${{ toJSON(secrets) }}' | jq --arg token "$token" -r '.[$token]')
+              token_value=$(echo "$ALL_SECRETS" | jq --arg token "$token" -r '.[$token]')
             fi
             if [[ -z "$token_value" || "$token_value" == "null" ]] && jq -e --arg token "$token" 'index($token) != null' <<< "$RESOLVED_CREDENTIALS" > /dev/null; then
               token_value="${!token}"
@@ -729,7 +804,14 @@ jobs:
             fi
             repo_url_no_scheme="${repo_url_no_scheme%.git}.git"
 
-            if [[ -n "$token_value" && "$token_value" != "null" ]]; then
+            if [[ -n "$vault_token" ]]; then
+              authorization="Basic $(printf 'x-access-token:%s' "$vault_token" | base64 | tr -d '\n')"
+              printf '::add-mask::%s\n' "$authorization"
+              STAX_CHECKOUT_AUTHORIZATION="Authorization: $authorization" git \
+                --config-env="http.https://${repo_url_no_scheme}.extraHeader=STAX_CHECKOUT_AUTHORIZATION" \
+                -c http.followRedirects=false clone --single-branch --branch "$targetRevision" \
+                -- "https://${repo_url_no_scheme}" "$name"
+            elif [[ -n "$token_value" && "$token_value" != "null" ]]; then
               git clone --single-branch --branch "${targetRevision}" "https://x-access-token:${token_value}@${repo_url_no_scheme}" "${name}"
             else
               git clone --single-branch --branch "${targetRevision}" "https://${repo_url_no_scheme}" "${name}"
@@ -745,7 +827,9 @@ jobs:
         echo "ext-repo-exists=${ext_repo_exists}" >> "$GITHUB_OUTPUT"
 
     - id: debug
-      run: echo 'external-repos=${{ inputs.external-repos }}'
+      env:
+        EXTERNAL_REPOS: ${{ inputs.external-repos }}
+      run: printf 'external-repos=%s\n' "$EXTERNAL_REPOS"
       shell: bash
 
     - name: Merge stack to global-vars
