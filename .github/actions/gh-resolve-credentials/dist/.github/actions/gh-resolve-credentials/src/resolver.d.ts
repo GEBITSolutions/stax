@@ -9,6 +9,10 @@ type VaultFactory = (prefix: string, url: string, credentials: {
 type ActionCore = Pick<typeof core, 'setSecret' | 'exportVariable' | 'setOutput'>;
 export interface ResolverInputs {
     required: string;
+    externalRepos?: string;
+    githubServerUrl?: string;
+    repositoryOwner?: string;
+    appTokenAvailable?: boolean;
     credentials: string;
     secretBackend: string;
     environment: string;
