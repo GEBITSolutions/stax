@@ -156,7 +156,7 @@
         "opentofu_version": { "type": "string", "examples": ["1.8.1"], "x-stax-types": ["opentofu"] },
         "local_backend": { "description": "Use local state instead of the remote backend.", "type": "boolean", "examples": [false], "x-stax-types": ["terraform", "opentofu"] },
         "local_terraform_state": { "description": "Alias of local_backend.", "type": "boolean" },
-        "upload_plan_artifact": { "type": "boolean", "examples": [false], "x-stax-types": ["terraform", "opentofu"] },
+        "upload_plan_artifact": { "description": "Set false to suppress saved plan artifacts, plan text and summary, raw Checkov reports, and cost reports. Planning, apply, and Checkov check results are unchanged.", "type": "boolean", "examples": [false], "x-stax-types": ["terraform", "opentofu"] },
         "checkov_skip_checks": { "$ref": "#/$defs/stringList", "examples": [["CKV_AZURE_35"]], "x-stax-types": ["terraform", "opentofu"] },
 
         "packer_directory": { "description": "Packer project path, relative to the source repository.", "$ref": "#/$defs/relativePath", "examples": ["packer/ubuntu"], "x-stax-types": ["packer"] },

@@ -131,7 +131,7 @@ on:
       upload-plan-artifact:
         required: false
         default: true
-        description: "Upload the binary saved plan artifact"
+        description: "Publish saved plans and plan-derived reports"
         type: boolean
       relative-module-path:
         required: false
