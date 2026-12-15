@@ -67,6 +67,94 @@ function fixture(overrides: Partial<ResolverInputs> = {}) {
   }
 }
 
+describe('external repository token references', () => {
+  const entry = (owner: string, key: string, url?: string) => [
+    {
+      repoURL: url ?? `github.com/${owner}/stacks.git`,
+      token: `secret_backend.secret.${key}`
+    }
+  ]
+
+  function checkout(repos: object, overrides: Partial<ResolverInputs> = {}) {
+    return fixture({
+      required: '',
+      credentials: '{}',
+      externalRepos: JSON.stringify(repos),
+      githubServerUrl: 'https://github.com',
+      repositoryOwner: 'example',
+      ...overrides
+    })
+  }
+
+  test('resolves tokens independently per alias and masks them without exporting credentials', async () => {
+    const run = checkout({
+      one: entry('org-one', 'FIRST'),
+      two: entry('org-two', 'SECOND')
+    })
+    run.getSecret
+      .mockResolvedValueOnce('first-token')
+      .mockResolvedValueOnce('second-token')
+    await run.execute()
+    expect(run.createVault).toHaveBeenCalledTimes(1)
+    expect(run.getSecret.mock.calls).toEqual([['FIRST'], ['SECOND']])
+    expect(JSON.parse(run.outputs['external-repo-tokens'])).toEqual({
+      one: 'first-token',
+      two: 'second-token'
+    })
+    expect(run.events).toEqual(['mask:first-token', 'mask:second-token'])
+    expect(run.exports).toEqual({})
+  })
+
+  test('leaves legacy names and an eligible App token alone', async () => {
+    const [own] = entry('example', 'UNUSED')
+    const run = checkout(
+      {
+        app: [{ ...own, use_app_token: true }],
+        legacy: [{ ...own, token: 'CI_GITHUB_PAT' }]
+      },
+      { appTokenAvailable: true }
+    )
+    await run.execute()
+    expect(run.createVault).not.toHaveBeenCalled()
+    expect(run.outputs['external-repo-tokens']).toBeUndefined()
+  })
+
+  test('rejects unsupported destinations and invalid aliases before reading the vault', async () => {
+    for (const [repos, githubServerUrl] of [
+      [
+        { one: entry('org', 'FIRST', 'https://example.net/org/stacks.git') },
+        'https://github.com'
+      ],
+      [{ '../other': entry('org', 'FIRST') }, 'https://github.com'],
+      [{ one: entry('org', 'FIRST') }, 'https://git.example.net']
+    ] as const) {
+      const run = checkout(repos, { githubServerUrl })
+      await expect(run.execute()).rejects.toThrow(/External repository/)
+      expect(run.getSecret).not.toHaveBeenCalled()
+    }
+  })
+
+  test('requires Key Vault and fails closed on missing or denied tokens', async () => {
+    const repos = { one: entry('org', 'FIRST') }
+    const wrongBackend = checkout(repos, { secretBackend: 'gh' })
+    await expect(wrongBackend.execute()).rejects.toThrow(
+      'requires secret_backend: keyvault'
+    )
+    expect(wrongBackend.getSecret).not.toHaveBeenCalled()
+    for (const [error, message] of [
+      [new KeyVaultReadError('FIRST', true), 'is missing'],
+      [new Error('sensitive SDK response'), 'could not be read']
+    ] as const) {
+      const run = checkout(repos)
+      run.getSecret.mockRejectedValueOnce(error)
+      await expect(run.execute()).rejects.toThrow(
+        `External repository one: Key Vault token ${message}`
+      )
+      expect(run.outputs['external-repo-tokens']).toBeUndefined()
+    }
+  })
+})
+
 describe('mapped credential resolution', () => {
   test('uses GitHub and Key Vault per reference, masking before each export', async () => {
     const run = fixture()
