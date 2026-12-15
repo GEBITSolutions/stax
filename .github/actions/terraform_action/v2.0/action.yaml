@@ -13,7 +13,7 @@ inputs:
   upload-plan-artifact:
     required: false
     default: "true"
-    description: "Upload the binary saved plan artifact"
+    description: "Publish saved plans and plan-derived reports"
   no-lock:
     required: false
     description: "bool"
@@ -1080,7 +1080,7 @@ runs:
         core.setFailed("[ERROR] TF plan exited with code 1 ERROR");
 
   - name: Upload Checkov Report
-    if: ${{ !endsWith(github.api_url, '/api/v3') && (always() && inputs.plan == 'true') }}
+    if: ${{ !endsWith(github.api_url, '/api/v3') && (always() && inputs.plan == 'true') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-cloud
     with:
       operation: upload
@@ -1089,7 +1089,7 @@ runs:
       if-no-files-found: ignore
 
   - name: Upload Checkov Report (GHES)
-    if: ${{ endsWith(github.api_url, '/api/v3') && (always() && inputs.plan == 'true') }}
+    if: ${{ endsWith(github.api_url, '/api/v3') && (always() && inputs.plan == 'true') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-ghes
     with:
       operation: upload
@@ -1479,7 +1479,7 @@ runs:
 
   - name: "${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }} Plan as String"
     id: plantostring
-    if: (inputs.apply != 'true')
+    if: (inputs.apply != 'true') && inputs.upload-plan-artifact == 'true'
     shell: bash
     run: |
       ${{ inputs.iac-provider == 'opentofu' && 'tofu' || inputs.iac-provider }} \
@@ -1491,7 +1491,7 @@ runs:
 
   - name: Generate Infracost diff
     shell: bash
-    if: (inputs.apply != 'true') && (inputs.INFRACOST_API_KEY != '')
+    if: (inputs.apply != 'true') && (inputs.INFRACOST_API_KEY != '') && inputs.upload-plan-artifact == 'true'
     continue-on-error: true   # allow failure for cost reporting steps
     run: |2
 
@@ -1502,7 +1502,7 @@ runs:
     # Publish Plan as task summary
   - name: Publish ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }} Plan to Task Summary
     id: plantosummary
-    if: (inputs.apply != 'true')
+    if: (inputs.apply != 'true') && inputs.upload-plan-artifact == 'true'
     uses: actions/github-script@v8
     with:
       result-encoding: string
@@ -1569,7 +1569,7 @@ runs:
       if-no-files-found: error
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan txt
-    if: ${{ !endsWith(github.api_url, '/api/v3') }}
+    if: ${{ !endsWith(github.api_url, '/api/v3') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-cloud
     with:
       operation: upload
@@ -1579,7 +1579,7 @@ runs:
       overwrite: true
 
   - name: Upload ${{ inputs.iac-provider == 'opentofu' && 'OpenTofu' || 'Terraform' }}-plan txt (GHES)
-    if: ${{ endsWith(github.api_url, '/api/v3') }}
+    if: ${{ endsWith(github.api_url, '/api/v3') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-ghes
     with:
       operation: upload
@@ -1588,7 +1588,7 @@ runs:
       if-no-files-found: ignore
 
   - name: Upload Terracost report
-    if: ${{ !endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
+    if: ${{ !endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-cloud
     with:
       operation: upload
@@ -1598,7 +1598,7 @@ runs:
       overwrite: true
 
   - name: Upload Terracost report (GHES)
-    if: ${{ endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
+    if: ${{ endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-ghes
     with:
       operation: upload
@@ -1607,7 +1607,7 @@ runs:
       if-no-files-found: ignore
 
   - name: Upload Terracost markdown
-    if: ${{ !endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
+    if: ${{ !endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-cloud
     with:
       operation: upload
@@ -1617,7 +1617,7 @@ runs:
       overwrite: true
 
   - name: Upload Terracost markdown (GHES)
-    if: ${{ endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') }}
+    if: ${{ endsWith(github.api_url, '/api/v3') && (inputs.plan == 'true' && inputs.INFRACOST_API_KEY != '') && inputs.upload-plan-artifact == 'true' }}
     uses: ./.github/actions/artifact-ghes
     with:
       operation: upload
@@ -1639,5 +1639,6 @@ runs:
       if [[ -n "$plan_binary_path" ]]; then
         rm -f -- "$plan_binary_path"
       fi
-      rm -f -- tfplan.json ./tf_plan_output.json
+      rm -f -- tfplan.json ./tf_plan_output.json ./tf_plan_output.txt ./infracost.json ./infracost.txt
+      rm -rf -- ./checkov-report
       rm -f -- "${RUNNER_TEMP:?}"/tfvars-plan.* "${RUNNER_TEMP:?}"/tfvars-apply.*

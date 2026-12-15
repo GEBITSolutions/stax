@@ -102,3 +102,8 @@ Every stack runs as its own job in the chosen GitHub Environment. Protection rul
 - Failed setup steps name the missing value, variable or secret. Add it to the config or the environment and run again.
 
 If a run doesn’t go as expected, [start with the symptom you see](diagnose-a-deployment.md).
+
+
+### Plans that contain credentials
+
+For Terraform and OpenTofu stacks that handle credentials, set `upload_plan_artifact: false`. STAX still plans and runs Checkov, but does not publish the saved plan, plan text (including the full plan summary), raw Checkov report, or cost reports. The Checkov summary still shows check IDs, status, and descriptions. This setting does not remove sensitive values from Terraform or OpenTofu state.
