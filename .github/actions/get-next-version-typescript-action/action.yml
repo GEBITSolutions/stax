@@ -22,13 +22,21 @@ inputs:
     description: 'Sets git log order (committer-time|topological)'
     required: false
     default: 'committer-time'
+  base-version:
+    description: 'Optional X.Y.Z baseline version instead of discovering tags. Use 0.0.0 with no base-source-sha for a first release.'
+    required: false
+    default: ''
+  base-source-sha:
+    description: 'Full SHA of the released source commit, which must be reachable from the checkout. Required with a nonzero base-version.'
+    required: false
+    default: ''
 outputs:
   version:
     description: 'Next version'
   hasNextVersion:
     description: 'Whether there is a next version'
   prevVersion:
-    description: 'Highest reachable release version tag, empty if none'
+    description: 'Highest reachable release version tag or explicit base version, empty on the first release'
 runs:
   using: 'node24'
   main: 'dist/index.js'

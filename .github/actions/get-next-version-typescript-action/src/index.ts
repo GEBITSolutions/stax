@@ -66,6 +66,8 @@ const run = (): void => {
   const fixPrefixes = core.getInput('fix_prefixes')
   const chorePrefixes = core.getInput('chore_prefixes')
   const logOrderInput = core.getInput('log_order')
+  const baseVersion = core.getInput('base-version')
+  const baseSourceSha = core.getInput('base-source-sha')
 
   validateVersionPrefix(prefix)
 
@@ -82,14 +84,21 @@ const run = (): void => {
   core.info(`Fix prefixes: ${prefixes.fix.join(', ') || '(none)'}`)
   core.info(`Chore prefixes: ${prefixes.chore.join(', ') || '(none)'}`)
 
-  const analysis = analyzeCommitsSinceLastRelease(prefixes, logOrder)
+  const baseline =
+    baseVersion || baseSourceSha
+      ? { version: baseVersion, sourceSha: baseSourceSha }
+      : undefined
+  const analysis = analyzeCommitsSinceLastRelease(prefixes, logOrder, baseline)
 
+  if (baseline) {
+    core.info('Using explicit release baseline; ignoring repository tags.')
+  }
   if (analysis.latestReleaseTag) {
     core.info(
       `Latest release: ${analysis.latestReleaseTag} (${analysis.latestReleaseVersion.version}) at ${analysis.latestReleaseCommit?.slice(0, 7)}`
     )
   } else {
-    core.info('No release tag found. Using base version 0.0.0')
+    core.info('No previous release. Using base version 0.0.0')
   }
 
   core.info(`Unreleased commits: ${analysis.commits.length}`)
