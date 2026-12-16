@@ -149,9 +149,40 @@ export type ReleaseAnalysis = {
   commits: CommitAnalysis[]
 }
 
+type ExplicitBaseline = { version: string; sourceSha: string }
+
+const resolveExplicitBaseline = ({ version, sourceSha }: ExplicitBaseline) => {
+  const parsed = semver.parse(version)
+  if (!parsed || parsed.version !== version || parsed.prerelease.length > 0) {
+    throw new Error('base-version must be a canonical X.Y.Z version')
+  }
+  if (!sourceSha && version === '0.0.0') return parsed
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sourceSha)) {
+    throw new Error('base-source-sha must be a full lowercase commit SHA')
+  }
+  let commit: string
+  try {
+    commit = runGit(['rev-parse', '--verify', `${sourceSha}^{commit}`])
+  } catch {
+    throw new Error(
+      'base-source-sha does not identify a commit in the checkout'
+    )
+  }
+  if (commit !== sourceSha) {
+    throw new Error('base-source-sha must identify a commit, not a tag object')
+  }
+  try {
+    runGit(['merge-base', '--is-ancestor', sourceSha, 'HEAD'])
+  } catch {
+    throw new Error('base-source-sha must be an ancestor of HEAD')
+  }
+  return parsed
+}
+
 export const analyzeCommitsSinceLastRelease = (
   prefixes: PrefixSets,
-  logOrder: LogOrder
+  logOrder: LogOrder,
+  baseline?: ExplicitBaseline
 ): ReleaseAnalysis => {
   if (runGit(['rev-parse', '--is-shallow-repository']) === 'true') {
     throw new Error(
@@ -159,12 +190,11 @@ export const analyzeCommitsSinceLastRelease = (
     )
   }
 
-  const tagsByCommit = getTagInfoMap()
-  const commits = getCommitHistory(logOrder, [...tagsByCommit.keys()])
-
-  let latestReleaseVersion: SemVer | null = null
-  let latestReleaseCommit: string | null = null
-  let latestReleaseTag: string | null = null
+  const tagsByCommit = baseline ? new Map<string, TagInfo>() : getTagInfoMap()
+  const explicitSource = baseline?.sourceSha || null
+  let latestReleaseVersion = baseline ? resolveExplicitBaseline(baseline) : null
+  let latestReleaseCommit: string | null = explicitSource
+  let latestReleaseTag = baseline?.sourceSha ? baseline.version : null
 
   for (const [commitHash, tagInfo] of tagsByCommit) {
     if (
@@ -185,11 +215,14 @@ export const analyzeCommitsSinceLastRelease = (
     throw new Error('failed to resolve latest release version')
   }
 
+  const releasedCommits = explicitSource
+    ? [explicitSource]
+    : [...tagsByCommit.keys()]
   return {
     latestReleaseVersion,
     latestReleaseCommit,
     latestReleaseTag,
-    commits: commits.map((commit) => ({
+    commits: getCommitHistory(logOrder, releasedCommits).map((commit) => ({
       ...commit,
       type: commitMessageToType(commit.message, prefixes)
     }))

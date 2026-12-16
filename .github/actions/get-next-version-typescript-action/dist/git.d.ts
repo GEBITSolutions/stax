@@ -8,4 +8,9 @@ export type ReleaseAnalysis = {
     latestReleaseTag: string | null;
     commits: CommitAnalysis[];
 };
-export declare const analyzeCommitsSinceLastRelease: (prefixes: PrefixSets, logOrder: LogOrder) => ReleaseAnalysis;
+type ExplicitBaseline = {
+    version: string;
+    sourceSha: string;
+};
+export declare const analyzeCommitsSinceLastRelease: (prefixes: PrefixSets, logOrder: LogOrder, baseline?: ExplicitBaseline) => ReleaseAnalysis;
+export {};

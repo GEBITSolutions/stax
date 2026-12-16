@@ -45219,15 +45219,43 @@ const getCommitHistory = (logOrder, releasedCommits) => {
         return { hash, message: fullMessage, subject };
     });
 };
-const analyzeCommitsSinceLastRelease = (prefixes, logOrder) => {
+const resolveExplicitBaseline = ({ version, sourceSha }) => {
+    const parsed = semver.parse(version);
+    if (!parsed || parsed.version !== version || parsed.prerelease.length > 0) {
+        throw new Error('base-version must be a canonical X.Y.Z version');
+    }
+    if (!sourceSha && version === '0.0.0')
+        return parsed;
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sourceSha)) {
+        throw new Error('base-source-sha must be a full lowercase commit SHA');
+    }
+    let commit;
+    try {
+        commit = runGit(['rev-parse', '--verify', `${sourceSha}^{commit}`]);
+    }
+    catch {
+        throw new Error('base-source-sha does not identify a commit in the checkout');
+    }
+    if (commit !== sourceSha) {
+        throw new Error('base-source-sha must identify a commit, not a tag object');
+    }
+    try {
+        runGit(['merge-base', '--is-ancestor', sourceSha, 'HEAD']);
+    }
+    catch {
+        throw new Error('base-source-sha must be an ancestor of HEAD');
+    }
+    return parsed;
+};
+const analyzeCommitsSinceLastRelease = (prefixes, logOrder, baseline) => {
     if (runGit(['rev-parse', '--is-shallow-repository']) === 'true') {
         throw new Error('release analysis requires complete history and tags; use actions/checkout with fetch-depth: 0');
     }
-    const tagsByCommit = getTagInfoMap();
-    const commits = getCommitHistory(logOrder, [...tagsByCommit.keys()]);
-    let latestReleaseVersion = null;
-    let latestReleaseCommit = null;
-    let latestReleaseTag = null;
+    const tagsByCommit = baseline ? new Map() : getTagInfoMap();
+    const explicitSource = baseline?.sourceSha || null;
+    let latestReleaseVersion = baseline ? resolveExplicitBaseline(baseline) : null;
+    let latestReleaseCommit = explicitSource;
+    let latestReleaseTag = baseline?.sourceSha ? baseline.version : null;
     for (const [commitHash, tagInfo] of tagsByCommit) {
         if (!latestReleaseVersion ||
             semver.gt(tagInfo.version, latestReleaseVersion)) {
@@ -45242,11 +45270,14 @@ const analyzeCommitsSinceLastRelease = (prefixes, logOrder) => {
     if (!latestReleaseVersion) {
         throw new Error('failed to resolve latest release version');
     }
+    const releasedCommits = explicitSource
+        ? [explicitSource]
+        : [...tagsByCommit.keys()];
     return {
         latestReleaseVersion,
         latestReleaseCommit,
         latestReleaseTag,
-        commits: commits.map((commit) => ({
+        commits: getCommitHistory(logOrder, releasedCommits).map((commit) => ({
             ...commit,
             type: commitMessageToType(commit.message, prefixes)
         }))
@@ -45375,6 +45406,8 @@ const run = () => {
     const fixPrefixes = coreExports.getInput('fix_prefixes');
     const chorePrefixes = coreExports.getInput('chore_prefixes');
     const logOrderInput = coreExports.getInput('log_order');
+    const baseVersion = coreExports.getInput('base-version');
+    const baseSourceSha = coreExports.getInput('base-source-sha');
     validateVersionPrefix(prefix);
     const prefixes = resolvePrefixes({
         feature: featurePrefixes,
@@ -45387,12 +45420,18 @@ const run = () => {
     coreExports.info(`Feature prefixes: ${prefixes.feature.join(', ') || '(none)'}`);
     coreExports.info(`Fix prefixes: ${prefixes.fix.join(', ') || '(none)'}`);
     coreExports.info(`Chore prefixes: ${prefixes.chore.join(', ') || '(none)'}`);
-    const analysis = analyzeCommitsSinceLastRelease(prefixes, logOrder);
+    const baseline = baseVersion || baseSourceSha
+        ? { version: baseVersion, sourceSha: baseSourceSha }
+        : undefined;
+    const analysis = analyzeCommitsSinceLastRelease(prefixes, logOrder, baseline);
+    if (baseline) {
+        coreExports.info('Using explicit release baseline; ignoring repository tags.');
+    }
     if (analysis.latestReleaseTag) {
         coreExports.info(`Latest release: ${analysis.latestReleaseTag} (${analysis.latestReleaseVersion.version}) at ${analysis.latestReleaseCommit?.slice(0, 7)}`);
     }
     else {
-        coreExports.info('No release tag found. Using base version 0.0.0');
+        coreExports.info('No previous release. Using base version 0.0.0');
     }
     coreExports.info(`Unreleased commits: ${analysis.commits.length}`);
     for (const commit of analysis.commits) {

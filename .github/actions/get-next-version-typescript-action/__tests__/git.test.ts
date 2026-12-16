@@ -69,6 +69,70 @@ describe.each<LogOrder>(['topological', 'committer-time'])(
       expect(result.commits.map(({ hash }) => hash)).toEqual([fix, feature])
     })
 
+    it('uses the released source commit even when the version tag is off the source history', () => {
+      const source = commit('feat: already released')
+      git('tag', '1.0.0')
+      git('checkout', '-b', 'release/2.0.0')
+      commit('chore: generated release snapshot')
+      git('tag', '2.0.0')
+      git('checkout', 'main')
+      const fix = commit('fix: new patch')
+
+      const result = analyzeCommitsSinceLastRelease(defaultPrefixes, order, {
+        version: '2.0.0',
+        sourceSha: source
+      })
+      expect(result.latestReleaseTag).toBe('2.0.0')
+      expect(result.latestReleaseCommit).toBe(source)
+      expect(result.commits.map(({ hash }) => hash)).toEqual([fix])
+      expect(
+        calculateNextVersion(
+          result.latestReleaseVersion,
+          result.commits.map(({ type }) => type)
+        ).version.version
+      ).toBe('2.0.1')
+    })
+
+    it('analyzes all source commits on an explicit first release, ignoring tags', () => {
+      const feature = commit('feat: first feature')
+      git('tag', '8.0.0')
+      const result = analyzeCommitsSinceLastRelease(defaultPrefixes, order, {
+        version: '0.0.0',
+        sourceSha: ''
+      })
+      expect(result.latestReleaseTag).toBeNull()
+      expect(result.latestReleaseVersion.version).toBe('0.0.0')
+      expect(result.commits.map(({ hash }) => hash)).toEqual([feature])
+    })
+
+    it('fails when the explicit source commit is outside the checked-out history', () => {
+      commit('chore: root')
+      git('checkout', '-b', 'other')
+      const source = commit('feat: unreached source')
+      git('checkout', 'main')
+      commit('fix: unrelated patch')
+      expect(() =>
+        analyzeCommitsSinceLastRelease(defaultPrefixes, order, {
+          version: '1.0.0',
+          sourceSha: source
+        })
+      ).toThrow(/ancestor of HEAD/)
+    })
+
+    it.each([
+      { version: '', sourceSha: 'a'.repeat(40) },
+      { version: 'v1.0.0', sourceSha: 'a'.repeat(40) },
+      { version: '1.0.0-beta.1', sourceSha: 'a'.repeat(40) },
+      { version: '1.0.0', sourceSha: '' },
+      { version: '0.0.0', sourceSha: 'HEAD' },
+      { version: '1.0.0', sourceSha: 'a'.repeat(40) }
+    ])('rejects invalid explicit baseline $version/$sourceSha', (baseline) => {
+      commit('chore: root')
+      expect(() =>
+        analyzeCommitsSinceLastRelease(defaultPrefixes, order, baseline)
+      ).toThrow(/base-version|base-source-sha/)
+    })
+
     it('preserves linear-history ordering, types and previous version', () => {
       const base = commit('chore: release 0.12.3')
       git('tag', '0.12.3')
