@@ -1,3 +1,11 @@
+## Release 1.19.2
+
+Merged PRs: 104
+
+### Changes
+
+- Internal changes only. ([#104](https://github.com/GEBITSolutions/stax/pull/104))
+
 ## Release 1.19.1
 
 Merged PRs: 102
