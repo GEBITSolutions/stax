@@ -13,7 +13,7 @@ const patched = { 3: [15, 2], 4: [3, 2] };
 
 for (const action of actions) {
   test(`${action} locks no js-yaml versions affected by GHSA-2883-xcg3-v3hh`, () => {
-    const lockfile = new URL(`../actions/${action}/package-lock.json`, import.meta.url);
+    const lockfile = new URL(`../../.github/actions/${action}/package-lock.json`, import.meta.url);
     const { packages } = JSON.parse(readFileSync(lockfile, 'utf8'));
     const affected = [];
 
